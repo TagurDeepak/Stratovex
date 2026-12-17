@@ -25,6 +25,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - run: npx playwright install --with-deps chromium --only-shell
+      - run: npx playwright test
       - name: Smoke test web and API
         run: |
           node apps/api/dist/main.js &
@@ -33,7 +35,7 @@ jobs:
           web_pid=$!
           trap 'kill "$api_pid" "$web_pid" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --retry 15 --retry-all-errors --retry-delay 1 --max-time 3 --output /dev/null http://127.0.0.1:4000/v1/health
-          curl --fail --silent --show-error --retry 15 --retry-all-errors --retry-delay 1 --max-time 3 http://127.0.0.1:3000/ | grep -o '<h1>Stratovex</h1>'
+          curl --fail --silent --show-error --retry 15 --retry-all-errors --retry-delay 1 --max-time 3 http://127.0.0.1:3000/ | grep -o '<h1>Overview</h1>'
           curl --fail --silent --show-error --max-time 3 http://127.0.0.1:3000/api/health | node --input-type=module -e 'import assert from "node:assert/strict"; import { readFileSync } from "node:fs"; assert.deepEqual(JSON.parse(readFileSync(0, "utf8")), { status: "ok" })'
       - name: Check PostgreSQL in Compose
         run: |

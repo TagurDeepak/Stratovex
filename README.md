@@ -1,6 +1,8 @@
 # Stratovex
 
-Stratovex is a cryptocurrency research and paper-trading project. The first milestone provides a runnable web page, a versioned API, and the repository foundation.
+Stratovex is a cryptocurrency research and paper-trading project. The Overview displays synthetic data. Use Ctrl+K to find a page, change the portfolio period, expand the chart table, or switch themes. Operations checks the running API.
+
+After building, run `npx playwright install chromium --only-shell` and `npx playwright test` with port 3000 free. See [milestone 2](docs/milestones/02-shell.md).
 
 ## Local setup
 
