@@ -16,9 +16,11 @@
     "@nestjs/core": "12.7.2",
     "@nestjs/platform-express": "12.7.2",
     "@types/pg": "8.23.1",
+    "@types/ws": "8.18.2",
     "better-auth": "1.7.30",
     "pg": "8.23.1",
     "reflect-metadata": "0.2.2",
-    "rxjs": "7.8.2"
+    "rxjs": "7.8.2",
+    "ws": "8.23.3"
   }
 }

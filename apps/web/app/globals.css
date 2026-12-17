@@ -521,3 +521,91 @@ input {
 .account [role="alert"] {
   color: var(--red);
 }
+.quotes .asset a {
+  flex: 1;
+  min-width: 0;
+  justify-content: space-between;
+  padding: 8px 4px;
+  color: var(--text);
+}
+.quotes .asset {
+  gap: 4px;
+}
+.quotes .asset button {
+  padding: 6px;
+}
+.quotes .spark {
+  width: clamp(34px, 4vw, 74px);
+}
+.quotes .line a,
+.quotes .line button {
+  font-size: 12px;
+}
+.filter,
+.alertForm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 5px 10px;
+  margin: 16px 0;
+  color: var(--muted);
+}
+.filter input,
+.alertForm input {
+  min-width: 0;
+  flex: 1;
+  color: var(--text);
+}
+.alertForm select {
+  background: var(--bg);
+  color: var(--text);
+  padding: 7px;
+  border: 0;
+  font: inherit;
+}
+.alertForm button {
+  color: var(--green);
+}
+.alertForm button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.candles {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.market article {
+  min-width: 0;
+}
+.market .scroll {
+  white-space: nowrap;
+}
+.market td,
+.market th {
+  padding: 4px;
+}
+.market p {
+  line-height: 1.65;
+}
+.market .ranges,
+.alertForm {
+  flex-wrap: wrap;
+}
+@media (max-width: 440px) {
+  .alertForm input {
+    flex-basis: 100px;
+  }
+  .market .ranges button {
+    padding: 7px;
+  }
+  .quotes .asset a {
+    gap: 3px;
+  }
+  .market .line {
+    flex-wrap: wrap;
+  }
+}

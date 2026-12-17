@@ -59,36 +59,10 @@ const groups = [
   },
 ] as const;
 const pages = groups.flatMap((group) => [...group.items]);
-const assets = [
-  ["Solana", "SOL", "148.32", "+4.28", "≋", "#a882ff"],
-  ["Bitcoin", "BTC", "67,842.50", "+2.14", "₿", "#ff982c"],
-  ["Ethereum", "ETH", "3,526.18", "−1.36", "♦", "#758bff"],
-  ["Jupiter", "JUP", "0.8421", "+5.62", "♃", "#55cbbb"],
-  ["Raydium", "RAY", "1.924", "−2.08", "✳", "#407bdc"],
-  ["Chainlink", "LINK", "14.62", "+1.85", "⬡", "#3568ef"],
-];
-function Spark({ index, down }: { index: number; down: boolean }) {
-  const points = Array.from({ length: 32 }, (_, i) => {
-    const noise =
-      Math.sin(i * 1.7 + index) * 3 +
-      Math.cos(i * 0.54 + index) * 4 +
-      Math.sin(i * 8.2) * 2;
-    return [i * 3, 16 + (down ? 1 : -1) * (i - 16) * 0.49 + noise].join(",");
-  });
-  return (
-    <svg aria-hidden viewBox="0 0 94 34" className="spark">
-      <polyline
-        points={points.join(" ")}
-        stroke="currentColor"
-        strokeWidth="2"
-        fill="none"
-      />
-    </svg>
-  );
-}
-
+import { MarketPage, Watchlist, useMarkets } from "./markets";
 export default function Home() {
   const [page, setPage] = useState("Overview");
+  const feed = useMarkets();
   const [light, setLight] = useState(false);
   const [query, setQuery] = useState("");
   const drawer = useRef<HTMLDialogElement>(null);
@@ -248,55 +222,34 @@ export default function Home() {
               <X />
             </button>
           </div>
-          <p>No notifications yet.</p>
+          <p>
+            {feed.alerts
+              .filter((a) => a.hit)
+              .map((a) => a.symbol + " crossed " + a.price + " USD")
+              .join(" · ") || "No notifications yet."}
+          </p>
         </dialog>
         <main id="content" tabIndex={-1}>
           <div className="line heading">
             <h1>{page}</h1>
             <span className="badge">
-              <FlaskConical /> Synthetic demo
+              <FlaskConical />{" "}
+              {page === "Markets"
+                ? (feed.frame?.source ?? "Markets")
+                : "Synthetic demo"}
             </span>
           </div>
           {page === "Workspace" || page === "Settings" ? (
             <Account key={page} settings={page === "Settings"} />
+          ) : page === "Markets" ? (
+            <MarketPage feed={feed} />
           ) : page === "Operations" ? (
             <Operations />
           ) : page === "Overview" ? (
             <>
               <div className="grid">
                 <Portfolio />
-                <article>
-                  <h2>Watchlist</h2>
-                  <div className="labels">
-                    <span>Asset</span>
-                    <span>Price (USD)</span>
-                    <span>24h</span>
-                  </div>
-                  {assets.map(
-                    ([name, symbol, price, change, mark, color], i) => (
-                      <div className="asset" key={symbol}>
-                        <span className="coin" style={{ background: color }}>
-                          {mark}
-                        </span>
-                        <div>
-                          {symbol}
-                          <sub>{name}</sub>
-                        </div>
-                        <div className={change.startsWith("+") ? "up" : "down"}>
-                          <Spark index={i} down={!change.startsWith("+")} />
-                        </div>
-                        <div className="price">
-                          ${price}
-                          <sub
-                            className={change.startsWith("+") ? "up" : "down"}
-                          >
-                            {change}%
-                          </sub>
-                        </div>
-                      </div>
-                    ),
-                  )}
-                </article>
+                <Watchlist feed={feed} compact />
               </div>
               <article className="recent">
                 <h2>Recent activity</h2>
@@ -317,7 +270,7 @@ export default function Home() {
                 ))}
               </article>
               <footer>
-                Synthetic demo data · 17 Dec 2026 UTC · Virtual USD
+                Synthetic portfolio and activity · 17 Dec 2026 UTC · Virtual USD
               </footer>
             </>
           ) : (

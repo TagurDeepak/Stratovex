@@ -5,6 +5,7 @@ const config = {
   poweredByHeader: false,
   async rewrites() {
     return [
+      { source: "/api/markets/candles", destination: apiOrigin + "/v1/markets/candles" },
       { source: "/api/auth/:path*", destination: apiOrigin + "/api/auth/:path*" },
       { source: "/api/workspaces/:path*", destination: apiOrigin + "/v1/workspaces/:path*" },
       { source: "/api/health", destination: new URL("/v1/health", apiOrigin).href }

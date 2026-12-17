@@ -1,8 +1,8 @@
 # Stratovex
 
-Stratovex is a cryptocurrency research and paper-trading project. The Overview displays synthetic data. Use Ctrl+K to find a page, change the portfolio period, expand the chart table, or switch themes. Operations checks the running API.
+Stratovex is a cryptocurrency research and paper-trading project. Markets and the Overview watchlist share a streaming feed. [Market setup and demo](docs/milestones/04-markets.md) covers deterministic replay, the optional local Kraken adapter, interval charts and alerts. Portfolio and recent activity are synthetic.
 
-After building, run `npx playwright install chromium --only-shell` and `npx playwright test` with port 3000 free. See [milestone 2](docs/milestones/02-shell.md).
+After building, run `npx playwright install chromium --only-shell` and `npx playwright test` with ports 3000 and 4000 free. See [milestone 2](docs/milestones/02-shell.md).
 
 ## Local setup
 

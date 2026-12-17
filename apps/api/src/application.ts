@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module.js";
+import { Markets } from "./markets.js";
 import { identity } from "./identity.js";
 import { toNodeHandler } from "better-auth/node";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -18,5 +19,6 @@ export async function createApplication() {
     });
   }
   app.setGlobalPrefix("v1");
+  app.get(Markets).attach(app.getHttpServer());
   return app;
 }
