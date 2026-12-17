@@ -1,0 +1,47 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - name: Smoke test web and API
+        run: |
+          node apps/api/dist/main.js &
+          api_pid=$!
+          ./node_modules/.bin/next start apps/web --hostname 127.0.0.1 &
+          web_pid=$!
+          trap 'kill "$api_pid" "$web_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 15 --retry-all-errors --retry-delay 1 --max-time 3 --output /dev/null http://127.0.0.1:4000/v1/health
+          curl --fail --silent --show-error --retry 15 --retry-all-errors --retry-delay 1 --max-time 3 http://127.0.0.1:3000/ | grep -o '<h1>Stratovex</h1>'
+          curl --fail --silent --show-error --max-time 3 http://127.0.0.1:3000/api/health | node --input-type=module -e 'import assert from "node:assert/strict"; import { readFileSync } from "node:fs"; assert.deepEqual(JSON.parse(readFileSync(0, "utf8")), { status: "ok" })'
+      - name: Check PostgreSQL in Compose
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+          docker compose up --detach --wait --wait-timeout 90
+          test "$(docker compose exec -T postgres psql -U stratovex -d stratovex -Atc 'SELECT 1')" = 1
+      - name: Stop PostgreSQL
+        if: always()
+        run: |
+          if test -f .env; then docker compose down --volumes; fi

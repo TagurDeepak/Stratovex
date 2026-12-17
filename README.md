@@ -1,0 +1,50 @@
+# Stratovex
+
+Stratovex is a cryptocurrency research and paper-trading project. The first milestone provides a runnable web page, a versioned API, and the repository foundation.
+
+## Local setup
+
+Use Node.js **24.16.0** and npm **11.13.0**. Git is needed to work on the repository. Docker with the Compose plugin is needed to run PostgreSQL locally.
+
+```sh
+npm ci
+npm run dev:api
+```
+
+In a second terminal:
+
+```sh
+npm run dev:web
+```
+
+Open [the web app](http://127.0.0.1:3000) and select **Check API health**. The web app forwards the request to NestJS and displays `{"status":"ok"}`. The direct endpoint is [GET /v1/health](http://127.0.0.1:4000/v1/health). Both applications listen on loopback. The API command compiles TypeScript at startup. Restart it after editing the API.
+
+For custom ports, copy `apps/api/.env.example` and `apps/web/.env.example` to `.env` in their respective app directories. Set the API's `PORT` and the web app's `STRATOVEX_API_ORIGIN` to match. Restart both dev processes or rebuild the web app before starting a production build.
+
+### PostgreSQL
+
+The web and API demo can run before PostgreSQL is started. The health endpoint reports API process liveness.
+
+```powershell
+Copy-Item .env.example .env
+docker compose up --detach --wait
+docker compose exec -T postgres psql -U stratovex -d stratovex -c "SELECT 1"
+docker compose down
+```
+
+On Bash, use `cp .env.example .env` for the first command. The root `.env` configures only Compose. The example credentials are for loopback development. The named volume preserves data across `docker compose down`. PostgreSQL uses the configured user, database, and password to initialize a new volume, so editing those variables after initialization does not update existing roles or databases.
+
+## Checks
+
+```sh
+npm run check
+```
+
+This runs ESLint, TypeScript checks in both apps, the HTTP integration test, and production builds. GitHub Actions also exercises the production web-to-API route and runs a query against PostgreSQL in Compose.
+
+## Engineering notes
+
+- [Milestone 1 learning notes and remaining work](docs/milestones/01-repository-foundation.md)
+- Architecture decisions on [workspace boundaries](docs/adr/0001-workspaces-and-application-boundaries.md), [PostgreSQL](docs/adr/0002-postgresql-and-local-development.md), and [quality gates](docs/adr/0003-foundation-quality-gates.md)
+- [Glossary](docs/glossary.md)
+- [Threat-model outline](docs/threat-model.md)
