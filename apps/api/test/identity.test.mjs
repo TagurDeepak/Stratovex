@@ -1,0 +1,113 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID, randomBytes } from "node:crypto";
+import { readdir, readFile, unlink } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+
+test(
+  "verified accounts, workspace isolation and session revocation",
+  { skip: !process.env.TEST_DATABASE_URL },
+  async (t) => {
+    const origin = "http://127.0.0.1:3000";
+    Object.assign(process.env, {
+      DATABASE_URL: process.env.TEST_DATABASE_URL,
+      WEB_ORIGIN: origin,
+      LOCAL_MAILBOX: "true",
+      BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
+    });
+    execFileSync(process.execPath, ["dist/migrate.js"]);
+    const { createApplication } = await import("../dist/application.js");
+    const { pool } = await import("../dist/identity.js");
+    const app = await createApplication();
+    t.after(async () => {
+      await app.close();
+      await pool.end();
+    });
+    await app.listen(0, "127.0.0.1");
+    const base = await app.getUrl();
+    async function request(path, body, cookie = "", status = 200) {
+      const response = await fetch(base + path, {
+        method: body ? "POST" : "GET",
+        headers: {
+          origin,
+          cookie,
+          "content-type": "application/json",
+          "x-stratovex": "1",
+        },
+        body: JSON.stringify(body),
+        redirect: "manual",
+      });
+      const data = await response.text();
+      assert.equal(
+        response.status,
+        status,
+        path +
+          " " +
+          body?.action +
+          " " +
+          (response.ok ? "" : data.slice(0, 150)),
+      );
+      return {
+        data: data ? JSON.parse(data) : null,
+        cookie: response.headers
+          .getSetCookie()
+          .map((s) => s.split(";")[0])
+          .join("; "),
+      };
+    }
+    async function mail(email) {
+      for (const file of await readdir(".mailbox")) {
+        const path = ".mailbox/" + file;
+        const message = JSON.parse(await readFile(path, "utf8"));
+        if (message.email === email) {
+          await unlink(path);
+          return new URL(message.url);
+        }
+      }
+      throw Error("Missing message");
+    }
+    async function signup() {
+      const email = randomUUID() + "@example.com",
+        password = randomUUID();
+      await request("/api/auth/sign-up/email", {
+        email,
+        password,
+        name: "Test",
+        callbackURL: origin + "/#Workspace",
+      });
+      const verify = await mail(email);
+      await request(verify.pathname + verify.search, undefined, "", 302);
+      const { cookie, data } = await request("/api/auth/sign-in/email", {
+        email,
+        password,
+      });
+      return { email, cookie, id: data.user.id };
+    }
+    const a = await signup(),
+      b = await signup();
+    const run = async (person, action, body = {}, code = 201) =>
+      (
+        await request(
+          "/v1/workspaces",
+          { action, ...body },
+          person.cookie,
+          code,
+        )
+      ).data;
+    assert.equal((await run(a, "list")).length, 1);
+    const { id } = await run(a, "create", { name: "Team" });
+    await run(b, "read", { id }, 403);
+    await run(a, "invite", { id, target: b.email, role: "viewer" });
+    const token = (await mail(b.email)).hash.split("=")[1];
+    await run(a, "accept", { token }, 400);
+    await run(b, "accept", { token, role: "owner" });
+    assert.equal((await run(b, "read", { id })).role, "viewer");
+    await run(b, "accept", { token }, 400);
+    await run(b, "role", { id, target: b.id, role: "admin" }, 403);
+    await run(a, "role", { id, target: b.id, role: "researcher" });
+    await run(a, "remove", { id, target: b.id });
+    await run(b, "read", { id }, 403);
+    await request("/api/auth/sign-out", {}, a.cookie);
+    await run(a, "list", {}, 401);
+  },
+);

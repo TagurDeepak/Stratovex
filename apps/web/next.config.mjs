@@ -4,7 +4,11 @@ const apiOrigin = process.env.STRATOVEX_API_ORIGIN || "http://127.0.0.1:4000";
 const config = {
   poweredByHeader: false,
   async rewrites() {
-    return [{ source: "/api/health", destination: new URL("/v1/health", apiOrigin).href }];
+    return [
+      { source: "/api/auth/:path*", destination: apiOrigin + "/api/auth/:path*" },
+      { source: "/api/workspaces/:path*", destination: apiOrigin + "/v1/workspaces/:path*" },
+      { source: "/api/health", destination: new URL("/v1/health", apiOrigin).href }
+    ];
   },
 };
 

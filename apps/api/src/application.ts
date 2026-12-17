@@ -1,10 +1,22 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module.js";
+import { identity } from "./identity.js";
+import { toNodeHandler } from "better-auth/node";
+import type { IncomingMessage, ServerResponse } from "node:http";
 
 export async function createApplication() {
-  const app = await NestFactory.create(AppModule, { logger: ["log", "warn", "error"] });
+  const app = await NestFactory.create(AppModule, {
+    logger: ["log", "warn", "error"],
+  });
   app.getHttpAdapter().getInstance().disable("x-powered-by");
+  if (process.env.DATABASE_URL) {
+    const handler = toNodeHandler(identity());
+    app.use((req: IncomingMessage, res: ServerResponse, next: () => void) => {
+      if (req.url?.startsWith("/api/auth/")) return handler(req, res);
+      next();
+    });
+  }
   app.setGlobalPrefix("v1");
   return app;
 }

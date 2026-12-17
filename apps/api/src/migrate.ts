@@ -1,0 +1,26 @@
+import { getMigrations } from "better-auth/db/migration";
+import { readFile } from "node:fs/promises";
+import { identity, pool } from "./identity.js";
+
+if (!process.env.DATABASE_URL) throw new Error("Set DATABASE_URL");
+const db = await pool.connect();
+try {
+  await db.query("SELECT pg_advisory_lock(33177)");
+  const migration = await getMigrations(identity().options);
+  await migration.runMigrations();
+  await db.query("BEGIN");
+  await db.query(
+    "CREATE TABLE IF NOT EXISTS schema_versions(version integer PRIMARY KEY)",
+  );
+  const applied = await db.query(
+    "INSERT INTO schema_versions VALUES(1) ON CONFLICT DO NOTHING RETURNING version",
+  );
+  if (applied.rowCount)
+    await db.query(
+      await readFile(new URL("../001.sql", import.meta.url), "utf8"),
+    );
+  await db.query("COMMIT");
+} finally {
+  db.release(true);
+  await pool.end();
+}

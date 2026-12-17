@@ -473,3 +473,51 @@ input {
     scroll-behavior: auto;
   }
 }
+.account {
+  max-width: 780px;
+  overflow-wrap: anywhere;
+}
+.account fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.account form,
+.account .line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+}
+.account input,
+.account select {
+  min-width: 0;
+  max-width: 100%;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  font: inherit;
+}
+.account input {
+  flex: 1 1 200px;
+}
+.account h2 {
+  margin-top: 24px;
+}
+.account button {
+  background: var(--bg);
+  margin: 4px 0;
+}
+.account button.primary {
+  background: var(--wash);
+  color: var(--green);
+}
+.account button:hover {
+  color: var(--text);
+}
+.account [role="alert"] {
+  color: var(--red);
+}

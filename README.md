@@ -6,6 +6,8 @@ After building, run `npx playwright install chromium --only-shell` and `npx play
 
 ## Local setup
 
+For registration, sign-in, workspace management and session settings, follow [the identity setup](docs/milestones/03-identity.md) after starting PostgreSQL.
+
 Use Node.js **24.16.0** and npm **11.13.0**. Git is needed to work on the repository. Docker with the Compose plugin is needed to run PostgreSQL locally.
 
 ```sh

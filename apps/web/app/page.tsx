@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { Portfolio } from "./portfolio";
+import { Account } from "./account";
 
 const groups = [
   {
@@ -95,7 +96,7 @@ export default function Home() {
   const alerts = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     function navigate() {
-      const slug = location.hash.slice(1);
+      const slug = location.hash.slice(1).split("?")[0];
       setPage(
         pages.find(([name]) => encodeURIComponent(name) === slug)?.[0] ??
           "Overview",
@@ -178,7 +179,7 @@ export default function Home() {
             <Menu />
           </button>
           <span className="crumb">
-            Personal workspace <ChevronRight />
+            Stratovex <ChevronRight />
             {page}
           </span>
           <button
@@ -202,9 +203,9 @@ export default function Home() {
           >
             <Bell />
           </button>
-          <span className="avatar" title="Demo user">
-            DU
-          </span>
+          <a href="#Workspace" aria-label="Account and workspaces">
+            <Users />
+          </a>
         </header>
         <dialog
           ref={search}
@@ -256,7 +257,11 @@ export default function Home() {
               <FlaskConical /> Synthetic demo
             </span>
           </div>
-          {page === "Operations" ? <Operations /> : page === "Overview" ? (
+          {page === "Workspace" || page === "Settings" ? (
+            <Account key={page} settings={page === "Settings"} />
+          ) : page === "Operations" ? (
+            <Operations />
+          ) : page === "Overview" ? (
             <>
               <div className="grid">
                 <Portfolio />
@@ -338,7 +343,10 @@ function Operations() {
       try {
         const response = await fetch("/api/health", {
           cache: "no-store",
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(5000),
+          ]),
         });
         if (response.status === 403 || response.status === 401) {
           setStatus("Access denied");
@@ -359,10 +367,15 @@ function Operations() {
     <article>
       <h2>Public API health</h2>
       <p role="status">{status}</p>
-      <button disabled={status.endsWith("…")} onClick={() => {
-        setStatus("Reconnecting…");
-        setAttempt(attempt + 1);
-      }}>Check again</button>
+      <button
+        disabled={status.endsWith("…")}
+        onClick={() => {
+          setStatus("Reconnecting…");
+          setAttempt(attempt + 1);
+        }}
+      >
+        Check again
+      </button>
     </article>
   );
 }
