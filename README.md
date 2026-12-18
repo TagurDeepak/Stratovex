@@ -6,6 +6,8 @@ After building, run `npx playwright install chromium --only-shell` and `npx play
 
 ## Local setup
 
+For conditional paper orders, portfolio limits and historical risk estimates, follow the [risk guide](docs/milestones/08-risk.md). Existing databases require migration 005.
+
 For queued Python simulations, benchmarks and exports, follow the [Backtests guide](docs/milestones/07-backtests.md). Existing databases require migration 004.
 
 For Python templates and saved experiments, see [Strategy Lab setup](docs/milestones/06-strategy-lab.md). Existing databases require migration 003.

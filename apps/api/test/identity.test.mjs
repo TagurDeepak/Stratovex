@@ -45,9 +45,8 @@ test(
         redirect: "manual",
       });
       const data = await response.text();
-      assert.equal(
-        response.status,
-        status,
+      assert.ok(
+        [status].flat().includes(response.status),
         path +
           " " +
           body?.action +
@@ -212,6 +211,9 @@ test(
     assert.equal((await strategy(b, readStrategy)).id, original.id);
     await strategy(b, draft, 403);
     const { Markets } = await import("../dist/markets.js");
+    const { Paper } = await import("../dist/paper.js");
+    const scanner = app.get(Paper);
+    scanner.onModuleDestroy();
     let state = "fresh";
     let close = 100;
     t.mock.method(app.get(Markets), "snapshot", () => ({
@@ -271,6 +273,48 @@ test(
     await run(b, "accept", { token }, 400);
     await run(b, "role", { id, target: b.id, role: "admin" }, 403);
     await run(a, "role", { id, target: b.id, role: "researcher" });
+    state = "fresh";
+    const policy = {
+      action: "policy",
+      portfolio,
+      maxOrder: "5000",
+      maxPosition: "50000",
+    };
+    await paper(b, policy, 403);
+    await paper(a, policy);
+    assert.equal(
+      (await paper(a, { ...buy, quantity: "50" })).result.reason,
+      "Outside order value limits",
+    );
+    const limit = { ...buy, kind: "limit", trigger: "100", quantity: "15" };
+    const competing = await Promise.all([paper(a, limit), paper(a, limit)]);
+    assert.equal(competing.filter((e) => e.result.status === "open").length, 1);
+    assert.equal((await paper(a, read)).reserved, "1501.500000");
+    await scanner.scan();
+    assert.equal((await paper(a, read)).open.length, 1);
+    close = 99;
+    await scanner.scan();
+    await scanner.scan();
+    const filled = await paper(a, read);
+    assert.equal(filled.reserved, "0.000000");
+    assert.equal(filled.positions[0].quantity, "415.000000");
+    assert.equal(filled.history[0].result.price, "99.000000");
+    const stop = { ...limit, side: "sell", kind: "stop", trigger: "90" };
+    const resting = await paper(a, stop);
+    assert.equal((await paper(a, read)).positions[0].reserved, "15.000000");
+    await paper(a, { action: "cancel", portfolio, orderId: resting.id });
+    const second = await paper(a, stop);
+    close = 89;
+    await Promise.all([
+      scanner.scan(),
+      paper(a, { action: "cancel", portfolio, orderId: second.id }, [201, 409]),
+    ]);
+    const afterRace = await paper(a, read);
+    assert.equal(
+      afterRace.history.filter((e) => e.result.orderId === second.id).length,
+      1,
+    );
+    assert.equal(afterRace.positions[0].reserved, "0.000000");
     await run(a, "remove", { id, target: b.id });
     await paper(b, read, 403);
     await run(b, "read", { id }, 403);

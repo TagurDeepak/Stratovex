@@ -14,6 +14,8 @@ import type { IncomingMessage } from "node:http";
 import { fromNodeHeaders } from "better-auth/node";
 import { origin, identity, pool } from "./identity.js";
 import { Markets } from "./markets.js";
+import { randomUUID } from "node:crypto";
+import { analytics, decide, eligible, type Pending } from "./risk.js";
 import {
   decimal,
   parseAmount,
@@ -29,6 +31,46 @@ const uuid = (id: unknown): id is string =>
 @Controller("paper")
 export class Paper {
   constructor(private readonly markets: Markets) {}
+  private timer?: NodeJS.Timeout;
+  private busy = false;
+  private cursor = "0";
+  onModuleInit() {
+    if (process.env.DATABASE_URL)
+      this.timer = setInterval(
+        () => void this.scan().catch(() => console.error("Order scan failed")),
+        1000,
+      );
+  }
+  onModuleDestroy() {
+    clearInterval(this.timer);
+  }
+  async scan() {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      const batch = await pool.query(
+        "SELECT seq,id,workspace_id,portfolio_id,actor FROM pending_paper WHERE seq>$1 ORDER BY seq LIMIT 25",
+        [this.cursor],
+      );
+      for (const row of batch.rows) {
+        this.cursor = row.seq;
+        await this.process(
+          row.actor,
+          {
+            action: "settle",
+            workspace: row.workspace_id,
+            portfolio: row.portfolio_id,
+            orderId: row.id,
+          },
+          randomUUID(),
+          true,
+        );
+      }
+      if (batch.rows.length < 25) this.cursor = "0";
+    } finally {
+      this.busy = false;
+    }
+  }
   @Post()
   @Header("Cache-Control", "no-store")
   async execute(
@@ -46,6 +88,14 @@ export class Paper {
     });
     if (!session?.user.emailVerified) throw new UnauthorizedException();
     const actor = session.user.id;
+    return this.process(actor, body, req.headers["idempotency-key"], false);
+  }
+  private async process(
+    actor: string,
+    body: Record<string, unknown>,
+    key: unknown,
+    internal: boolean,
+  ) {
     const { workspace, portfolio, action, name, side, symbol, quantity } =
       body ?? {};
     if (!uuid(workspace)) throw new BadRequestException();
@@ -57,9 +107,10 @@ export class Paper {
         [workspace, actor],
       );
       const role = access.rows[0]?.role;
-      if (!role || (role === "viewer" && action !== "read"))
+      if (!internal && (!role || (role === "viewer" && action !== "read")))
         throw new ForbiddenException();
-      const key = req.headers["idempotency-key"];
+      if (action === "policy" && role !== "owner")
+        throw new ForbiddenException();
       if (action !== "read") {
         if (!uuid(key))
           throw new BadRequestException("Idempotency-Key required");
@@ -146,9 +197,77 @@ export class Paper {
         )
       ).rows;
       const state = replay(rows);
+      const open: Pending[] = (
+        await db.query(
+          "SELECT id,result FROM pending_paper WHERE portfolio_id=$1 AND workspace_id=$2 ORDER BY seq",
+          [portfolio, workspace],
+        )
+      ).rows.map((r) => ({ ...r.result, id: r.id }));
+      const ceiling = parseAmount(process.env.PAPER_MAX_ORDER_USD ?? "100000");
+      const latest = rows
+        .slice()
+        .reverse()
+        .find((r) => r.result.status === "policy")?.result;
+      const policy = {
+        maxOrder: latest?.maxOrder ?? decimal(ceiling),
+        maxPosition: latest?.maxPosition ?? "100000.000000",
+      };
+      if (parseAmount(policy.maxOrder) > ceiling)
+        policy.maxOrder = decimal(ceiling);
+      if (action === "policy") {
+        const maxOrder = parseAmount(body.maxOrder),
+          maxPosition = parseAmount(body.maxPosition);
+        if (maxOrder > ceiling || maxOrder < 10000n || maxPosition < 10000n)
+          throw new BadRequestException(
+            "Limits must be at least 0.01 USD and within the server order cap",
+          );
+        if (open.length)
+          throw new ConflictException(
+            "Cancel pending orders before changing limits",
+          );
+        return await record(selected.id, {
+          status: "policy",
+          maxOrder: decimal(maxOrder),
+          maxPosition: decimal(maxPosition),
+        });
+      }
       frame = this.markets.snapshot();
+      if (internal || action === "cancel") {
+        const pending = open.find((p) => p.id === body.orderId);
+        if (!pending) {
+          if (!internal)
+            throw new ConflictException("Order already closed or unavailable");
+          await db.query("COMMIT");
+          return;
+        }
+        const { id: orderId, reserved, ...instruction } = pending;
+        if (!internal || !role || role === "viewer")
+          return await record(selected.id, {
+            ...instruction,
+            orderId,
+            reserved,
+            status: "cancelled",
+            reason: internal ? "Permission revoked" : "Cancelled",
+          });
+        const quote = mark(instruction.symbol);
+        if (quote && eligible(instruction, parseAmount(quote.price))) {
+          const result = decide(
+            instruction,
+            quote,
+            policy,
+            state.cash,
+            state.positions.get(instruction.symbol)?.quantity ?? 0n,
+            open.filter((p) => p.id !== orderId),
+          );
+          if (result.status !== "open")
+            return await record(selected.id, { ...result, orderId, reserved });
+        }
+        await db.query("COMMIT");
+        return;
+      }
       if (action === "read") {
         const positions = [];
+        const series = [];
         let equity: bigint | null = state.cash;
         for (const [asset, p] of state.positions) {
           if (!p.quantity) continue;
@@ -157,8 +276,16 @@ export class Paper {
             ? product(p.quantity, parseAmount(quote.price))
             : null;
           equity = value === null || equity === null ? null : equity + value;
+          if (value !== null)
+            series.push({
+              asset,
+              value: Number(decimal(value)),
+              bars: this.markets.snapshot(asset).bars,
+            });
           positions.push({
             asset,
+            reserved: decimal(state.holds.get(asset) ?? 0n),
+            value: value === null ? null : decimal(value),
             quantity: decimal(p.quantity),
             cost: decimal(p.cost),
             price: quote?.price,
@@ -170,7 +297,13 @@ export class Paper {
           portfolios,
           role,
           source: frame.source,
-          cash: decimal(state.cash),
+          policy,
+          open,
+          risk:
+            equity === null ? null : analytics(series, Number(decimal(equity))),
+          exposure: equity === null ? null : decimal(equity - state.cash),
+          reserved: decimal(state.holds.get("USD") ?? 0n),
+          cash: decimal(state.cash - (state.holds.get("USD") ?? 0n)),
           equity: equity === null ? null : decimal(equity),
           realized: decimal(state.realized),
           positions,
@@ -185,33 +318,36 @@ export class Paper {
       )
         throw new BadRequestException("Invalid market order");
       const qty = parseAmount(quantity);
-      const order = { side, symbol, quantity: decimal(qty) };
-      const reject = (reason: string) =>
-        record(selected.id, { ...order, status: "rejected", reason });
+      const kind = body.kind ?? "market";
+      if (kind !== "market" && kind !== "limit" && kind !== "stop")
+        throw new BadRequestException("Unknown order type");
+      const trigger =
+        kind === "market" ? undefined : decimal(parseAmount(body.trigger));
+      const order = {
+        side,
+        symbol,
+        quantity: decimal(qty),
+        kind,
+        trigger,
+      } as const;
       const quote = mark(symbol);
       if (!quote)
-        return await reject("Price is stale, unavailable or from another feed");
-      const gross = product(qty, parseAmount(quote.price));
-      const fee = (gross + 500n) / 1000n;
-      if (
-        gross < 10000n ||
-        gross > parseAmount(process.env.PAPER_MAX_ORDER_USD ?? "100000")
-      )
-        return await reject("Outside order value limits");
-      if (side === "buy" && gross + fee > state.cash)
-        return await reject("Insufficient virtual USD");
-      if (
-        side === "sell" &&
-        qty > (state.positions.get(symbol)?.quantity ?? 0n)
-      )
-        return await reject("Insufficient " + symbol);
-      return await record(selected.id, {
-        ...order,
-        ...quote,
-        status: "filled",
-        gross: decimal(gross),
-        fee: decimal(fee),
-      });
+        return await record(selected.id, {
+          ...order,
+          status: "rejected",
+          reason: "Price is stale, unavailable or from another feed",
+        });
+      return await record(
+        selected.id,
+        decide(
+          order,
+          quote,
+          policy,
+          state.cash,
+          state.positions.get(symbol)?.quantity ?? 0n,
+          open,
+        ),
+      );
     } catch (error) {
       await db.query("ROLLBACK");
       throw error;

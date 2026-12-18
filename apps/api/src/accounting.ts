@@ -28,7 +28,13 @@ export type Entry = {
   amount: string;
 };
 export type Result = {
-  status: "allocated" | "filled" | "rejected";
+  status: "allocated" | "filled" | "rejected" | "open" | "cancelled" | "policy";
+  kind?:string;
+  trigger?:string;
+  reserved?:string;
+  orderId?:string;
+  maxOrder?:string;
+  maxPosition?:string;
   reason?: string;
   symbol?: string;
   side?: string;
@@ -47,6 +53,11 @@ export function postings(result: Result) {
   }
   if (result.status === "allocated")
     move("USD", "issuer", "available", parseAmount(result.quantity));
+  if(result.reserved){
+    const asset=result.side==="buy"?"USD":result.symbol!;
+    const opening=result.status==="open";
+    move(asset,opening?"available":"reserved",opening?"reserved":"available",parseAmount(result.reserved));
+  }
   if (result.status === "filled") {
     const buy = result.side === "buy";
     const symbol = result.symbol!;
@@ -75,7 +86,13 @@ export function replay(rows: { result: Result; entries: Entry[] }[]) {
     realized = 0n;
   const positions = new Map<string, { quantity: bigint; cost: bigint }>();
   const balances = new Map<string, bigint>();
+  const holds=new Map<string,bigint>();
   for (const { result, entries } of rows) {
+    if(result.reserved){
+      const asset=result.side==="buy"?"USD":result.symbol!;
+      const amount=parseAmount(result.reserved);
+      holds.set(asset,(holds.get(asset)??0n)+(result.status==="open"?amount:-amount));
+    }
     const expected = postings(result);
     if (
       entries.length !== expected.length ||
@@ -123,12 +140,12 @@ export function replay(rows: { result: Result; entries: Entry[] }[]) {
   }
   function verify(asset: string, quantity: bigint) {
     if (
-      (balances.get(asset + "available") ?? 0n) !== quantity ||
-      balances.get(asset + "reserved")
+      (balances.get(asset + "available") ?? 0n)+(holds.get(asset)??0n) !== quantity ||
+      (balances.get(asset + "reserved")??0n)!==(holds.get(asset)??0n)
     )
       throw Error("Reconciliation failed");
   }
   verify("USD", cash);
   for (const [symbol, p] of positions) verify(symbol, p.quantity);
-  return { cash, realized, positions };
+  return { cash, realized, positions,holds };
 }

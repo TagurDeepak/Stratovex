@@ -2,6 +2,24 @@ import { useEffect, useState } from "react";
 import type { useMarkets } from "./markets";
 
 type Summary = {
+  reserved: string;
+  exposure: string | null;
+  policy: { maxOrder: string; maxPosition: string };
+  open: {
+    id: string;
+    kind: string;
+    symbol: string;
+    quantity: string;
+    side: string;
+    trigger: string;
+  }[];
+  risk: {
+    drawdown: number;
+    volatility: number;
+    var95: number;
+    end: number;
+    correlations: { pair: string; value: number | null }[];
+  } | null;
   role: string;
   source: string;
   cash: string;
@@ -9,6 +27,8 @@ type Summary = {
   realized: string;
   portfolios: { id: string; name: string; source: string }[];
   positions: {
+    reserved: string;
+    value: string | null;
     asset: string;
     quantity: string;
     cost: string;
@@ -20,6 +40,10 @@ type Summary = {
     created_at: string;
     result: {
       status: string;
+      kind?: string;
+      trigger?: string;
+      maxOrder?: string;
+      maxPosition?: string;
       reason?: string;
       side: string;
       symbol: string;
@@ -65,6 +89,7 @@ export function PaperView({
   const [id, select] = useState("");
   const [message, notify] = useState("");
   const [busy, setBusy] = useState(true);
+  const [kind, setKind] = useState("market");
   const [pending, setPending] = useState<{ key: string; body: object }>();
   useEffect(() => {
     let active = true;
@@ -111,7 +136,11 @@ export function PaperView({
           event.result.reason ??
             (event.result.status === "allocated"
               ? "Portfolio created"
-              : "Filled at " + event.result.price + " USD"),
+              : event.result.status === "filled"
+                ? "Filled at " + event.result.price + " USD"
+                : event.result.status === "policy"
+                  ? "Limits updated"
+                  : "Order " + event.result.status),
         );
       }
       const next = await load(space.id, selected);
@@ -196,12 +225,62 @@ export function PaperView({
                   {summary.equity ?? "Price unavailable"}
                 </div>
                 <p>
-                  Available USD {summary.cash} · Realized P&L {summary.realized}{" "}
-                  USD
+                  Available USD {summary.cash} · Reserved USD {summary.reserved}{" "}
+                  · Realized P&L {summary.realized} USD
                 </p>
+                <h2>Portfolio limits · USD</h2>
+                <p>
+                  Maximum per order {summary.policy.maxOrder} · Per asset{" "}
+                  {summary.policy.maxPosition}
+                </p>
+                {summary.role === "owner" && (
+                  <details>
+                    <summary>Edit limits</summary>
+                    <form
+                      key={id}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void refresh(id, {
+                          key: crypto.randomUUID(),
+                          body: {
+                            action: "policy",
+                            portfolio: id,
+                            workspace: space?.id,
+                            ...Object.fromEntries(
+                              new FormData(e.currentTarget),
+                            ),
+                          },
+                        });
+                      }}
+                    >
+                      <label>
+                        Order USD{" "}
+                        <input
+                          required
+                          name="maxOrder"
+                          defaultValue={summary.policy.maxOrder}
+                        />
+                      </label>
+                      <label>
+                        Position USD{" "}
+                        <input
+                          required
+                          name="maxPosition"
+                          defaultValue={summary.policy.maxPosition}
+                        />
+                      </label>
+                      <button disabled={summary.open.length > 0}>
+                        Save limits
+                      </button>
+                      {summary.open.length > 0 && (
+                        <p>Cancel open orders to edit limits.</p>
+                      )}
+                    </form>
+                  </details>
+                )}
                 {trade && writable && (
                   <>
-                    <h2>Paper market order</h2>
+                    <h2>Paper order</h2>
                     <p>
                       {feed.frame?.source} · {quote?.symbol} / USD ·{" "}
                       {quote?.state === "fresh" &&
@@ -211,8 +290,8 @@ export function PaperView({
                       · Last closed minute
                     </p>
                     <p>
-                      Immediate full fill · 0.10% fee · Zero slippage · Final
-                      price set on submission
+                      Full fills at eligible minute closes · 0.10% fee · Zero
+                      slippage
                     </p>
                     {selected?.source !== feed.frame?.source && (
                       <p>Select a portfolio for the active feed.</p>
@@ -233,6 +312,27 @@ export function PaperView({
                         });
                       }}
                     >
+                      <select
+                        aria-label="Order type"
+                        name="kind"
+                        value={kind}
+                        onChange={(e) => setKind(e.target.value)}
+                      >
+                        <option value="market">Market</option>
+                        <option value="limit">Limit</option>
+                        <option value="stop">Stop market</option>
+                      </select>
+                      {kind !== "market" && (
+                        <input
+                          required
+                          inputMode="decimal"
+                          aria-label="Trigger price USD"
+                          name="trigger"
+                          placeholder={
+                            kind === "limit" ? "Limit USD" : "Stop USD"
+                          }
+                        />
+                      )}
                       <select aria-label="Side" name="side">
                         <option value="buy">Buy</option>
                         <option value="sell">Sell</option>
@@ -267,6 +367,29 @@ export function PaperView({
                     </form>
                   </>
                 )}
+                <h2>Open orders ({summary.open.length})</h2>
+                {summary.open.map((o) => (
+                  <div key={o.id} className="line">
+                    {o.kind} {o.side} {o.quantity} {o.symbol} at {o.trigger} USD
+                    {writable && (
+                      <button
+                        onClick={() =>
+                          refresh(id, {
+                            key: crypto.randomUUID(),
+                            body: {
+                              action: "cancel",
+                              workspace: space?.id,
+                              portfolio: id,
+                              orderId: o.id,
+                            },
+                          })
+                        }
+                      >
+                        Cancel order
+                      </button>
+                    )}
+                  </div>
+                ))}
                 <h2>Positions · USD</h2>
                 {!summary.positions.length && <p>No open positions</p>}
                 {summary.positions.map((p) => (
@@ -277,16 +400,60 @@ export function PaperView({
                     <p>
                       Basis {p.cost} · Mark {p.price ?? "Unavailable"} ·
                       Unrealized P&L {p.unrealized ?? "Unavailable"}
+                      {" · "}Reserved {p.reserved} {p.asset} · Allocation{" "}
+                      {p.value && Number(summary.equity) > 0
+                        ? (
+                            (100 * Number(p.value)) /
+                            Number(summary.equity)
+                          ).toFixed(2) + "%"
+                        : "Unavailable"}
                     </p>
                   </div>
                 ))}
+                <h2>Risk · Current holdings</h2>
+                <p>
+                  Invested exposure {summary.exposure ?? "Unavailable"} USD ·
+                  Cash weight{" "}
+                  {Number(summary.equity) > 0
+                    ? (
+                        (100 *
+                          (Number(summary.cash) + Number(summary.reserved))) /
+                        Number(summary.equity)
+                      ).toFixed(2) + "%"
+                    : "Unavailable"}
+                </p>
+                {summary.risk ? (
+                  <>
+                    <p>
+                      120 one-minute returns at current weights · Through{" "}
+                      {new Date(summary.risk.end + 60000).toISOString()}
+                    </p>
+                    <p>
+                      1m volatility {summary.risk.volatility.toFixed(3)}% · Max
+                      drawdown {summary.risk.drawdown.toFixed(3)}% · Historical
+                      95% VaR (1m) {summary.risk.var95.toFixed(2)} USD
+                    </p>
+                    {summary.risk.correlations.map((c) => (
+                      <p key={c.pair}>
+                        {c.pair} return correlation{" "}
+                        {c.value?.toFixed(3) ?? "Undefined"}
+                      </p>
+                    ))}
+                  </>
+                ) : (
+                  <p>
+                    Risk estimates require open positions and 121 aligned, fresh
+                    minute closes.
+                  </p>
+                )}
                 <h2>Orders and ledger · Last 100 events</h2>
                 {summary.history.map(
                   ({ id, created_at, result: r, entries }) => (
                     <details key={id}>
                       <summary>
                         {new Date(created_at).toISOString().slice(0, 19)} UTC ·{" "}
-                        {r.status} {r.side} {r.quantity} {r.symbol ?? "USD"}
+                        {r.status} {r.kind} {r.side} {r.quantity}{" "}
+                        {r.symbol ?? "USD"}
                       </summary>
                       <p>
                         {r.reason ??
@@ -298,7 +465,14 @@ export function PaperView({
                               r.fee +
                               " USD · Candle " +
                               new Date(r.time).toISOString()
-                            : "Opening allocation")}{" "}
+                            : r.trigger
+                              ? "Trigger USD " + r.trigger
+                              : r.status === "policy"
+                                ? "Order cap " +
+                                  r.maxOrder +
+                                  " · Position cap " +
+                                  r.maxPosition
+                                : "Opening allocation")}{" "}
                         · {id}
                       </p>
                       {entries.map((entry, i) => (
