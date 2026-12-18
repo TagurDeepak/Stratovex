@@ -29,6 +29,7 @@ import {
 import { Portfolio } from "./portfolio";
 import { PaperView } from "./paper";
 import { StrategyLab } from "./strategy-lab";
+import { Backtests } from "./backtests";
 import { Account } from "./account";
 
 const groups = [
@@ -245,6 +246,8 @@ export default function Home() {
           </div>
           {page === "Workspace" || page === "Settings" ? (
             <Account key={page} settings={page === "Settings"} />
+          ) : page === "Backtests" ? (
+            <Backtests />
           ) : page === "Strategy Lab" ? (
             <StrategyLab />
           ) : page === "Trade" || page === "Portfolio" ? (

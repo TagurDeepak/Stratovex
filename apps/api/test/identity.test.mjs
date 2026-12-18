@@ -125,6 +125,66 @@ test(
     };
     await strategy(a, { ...draft, params: { period: 0 } }, 400);
     const original = await strategy(a, draft);
+    const { Queue } = await import("../dist/backtests.js");
+    const queue = app.get(Queue);
+    queue.onModuleDestroy();
+    const job = async (body, code = 201, key = randomUUID()) =>
+      (
+        await request(
+          "/v1/backtests",
+          { workspace: id, ...body },
+          a.cookie,
+          code,
+          key,
+        )
+      ).data;
+    const start = { action: "start", strategy: original.id, fee: 10, slip: 5 };
+    const retryKey = randomUUID();
+    const first = await job(start, 201, retryKey);
+    assert.equal((await job(start, 201, retryKey)).id, first.id);
+    await job({ ...start, fee: 11 }, 409, retryKey);
+    await job({ action: "cancel", id: first.id });
+    const retry = await job({ action: "retry", id: first.id });
+    await pool.query(
+      "UPDATE backtest_run SET state='running',attempt=1,lease_until=now()-interval '1 minute' WHERE id=$1",
+      [retry.id],
+    );
+    await queue.tick();
+    const finished = await job({ action: "read", id: retry.id });
+    assert.equal(finished.state, "succeeded");
+    assert.equal(finished.attempt, 2);
+    assert.equal(finished.report.curve.length, 60);
+    const crash = await job(start);
+    const interpreter = process.env.STRATEGY_PYTHON;
+    try {
+      process.env.STRATEGY_PYTHON = "missing-test-interpreter";
+      await queue.tick();
+    } finally {
+      if (interpreter) process.env.STRATEGY_PYTHON = interpreter;
+      else delete process.env.STRATEGY_PYTHON;
+    }
+    assert.equal((await job({ action: "read", id: crash.id })).state, "failed");
+    const recovery = await job({ action: "retry", id: crash.id });
+    await queue.tick();
+    assert.deepEqual(
+      (await job({ action: "read", id: recovery.id })).report,
+      finished.report,
+    );
+    assert.equal(
+      (await job({ action: "read", id: first.id })).state,
+      "cancelled",
+    );
+    await request(
+      "/v1/backtests",
+      { workspace: id, action: "read", id: retry.id },
+      b.cookie,
+      403,
+    );
+    const queued = await Promise.all(
+      Array.from({ length: 4 }, () => job(start)),
+    );
+    await job(start, 409);
+    for (const run of queued) await job({ action: "cancel", id: run.id });
     const readStrategy = { action: "read", id: original.id };
     await strategy(b, readStrategy, 403);
     const personal = (await run(a, "list")).find((w) => w.personal);

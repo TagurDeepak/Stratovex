@@ -5,6 +5,8 @@ const config = {
   poweredByHeader: false,
   async rewrites() {
     return [
+      { source: "/api/backtests/progress", destination: apiOrigin + "/v1/backtests/progress" },
+      { source: "/api/backtests", destination: apiOrigin + "/v1/backtests" },
       { source: "/api/strategies", destination: apiOrigin + "/v1/strategies" },
       { source: "/api/paper", destination: apiOrigin + "/v1/paper" },
       { source: "/api/markets/candles", destination: apiOrigin + "/v1/markets/candles" },
