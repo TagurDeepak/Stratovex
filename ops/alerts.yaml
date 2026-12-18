@@ -1,0 +1,15 @@
+groups:
+  - name: stratovex
+    rules:
+      - alert: StratovexMissing
+        expr: absent(stratovex_active)
+        for: 2m
+        labels: {severity: critical}
+      - alert: StratovexErrorRate
+        expr: sum(rate(stratovex_errors_total[5m])) / sum(rate(stratovex_requests_total[5m])) > 0.01
+        for: 5m
+        labels: {severity: warning}
+      - alert: StratovexSlow
+        expr: sum(rate(stratovex_over_500ms_total[5m])) / sum(rate(stratovex_requests_total[5m])) > 0.05
+        for: 5m
+        labels: {severity: warning}

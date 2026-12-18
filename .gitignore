@@ -5,6 +5,7 @@ services/exchange-engine/match.exe
 test-results/
 .npm-cache/
 .next/
+.next-demo/
 dist/
 coverage/
 *.tsbuildinfo

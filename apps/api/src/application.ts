@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { telemetry } from "./telemetry.js";
 import { NestFactory } from "@nestjs/core";
 import { AppModule } from "./app.module.js";
 import { Markets } from "./markets.js";
@@ -12,6 +13,7 @@ export async function createApplication() {
     logger: ["log", "warn", "error"],
   });
   app.getHttpAdapter().getInstance().disable("x-powered-by");
+  app.use(telemetry);
   if (process.env.DATABASE_URL) {
     const handler = toNodeHandler(identity());
     app.use((req: IncomingMessage, res: ServerResponse, next: () => void) => {

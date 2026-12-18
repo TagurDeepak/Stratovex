@@ -7,7 +7,7 @@ const webFiles = ["apps/web/**/*.{js,mjs,ts,tsx}"];
 const typeScriptFiles = ["apps/**/*.{ts,tsx}"];
 
 export default [
-  { ignores: [".npm-cache/**", "**/.next/**", "**/dist/**", "**/next-env.d.ts", "**/coverage/**"] },
+  { ignores: [".npm-cache/**", "**/.next/**", "**/.next-demo/**", "**/dist/**", "**/next-env.d.ts", "**/coverage/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended.map((config) => ({ ...config, files: typeScriptFiles })),
   { ...next.configs["core-web-vitals"], files: webFiles },
@@ -17,7 +17,7 @@ export default [
     settings: { next: { rootDir: "apps/web/" } },
   },
   {
-    files: ["apps/api/**/*.{ts,mjs}", "apps/web/next.config.mjs"],
+    files: ["apps/api/**/*.{ts,mjs}", "ops/**/*.mjs", "apps/web/next.config.mjs"],
     languageOptions: {
       globals: {
         console: "readonly",

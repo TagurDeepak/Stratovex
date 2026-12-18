@@ -2,6 +2,14 @@ const apiOrigin = process.env.STRATOVEX_API_ORIGIN || "http://127.0.0.1:4000";
 
 /** @type {import("next").NextConfig} */
 const config = {
+  distDir: process.env.STRATOVEX_BUILD_DIR || ".next",
+  async headers() {
+    return [{source:"/:path*", headers:[
+      {key:"X-Content-Type-Options",value:"nosniff"},
+      {key:"Referrer-Policy",value:"no-referrer"},
+      {key:"Content-Security-Policy",value:"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' wss: ws://127.0.0.1:4000 ws://127.0.0.1:4100; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"}
+    ]}];
+  },
   poweredByHeader: false,
   async rewrites() {
     return [

@@ -1,0 +1,44 @@
+name: Staging release
+on: workflow_dispatch
+permissions:
+  contents: read
+  packages: write
+concurrency: staging
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    environment: staging
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PUBLIC_HOST: ${{ vars.PUBLIC_HOST }}
+      IMAGE: ghcr.io/${{ github.repository }}:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .node-version
+      - run: npm ci && npm audit --omit=dev --audit-level=high && npm run check
+      - name: Build and scan
+        run: |
+          [[ "$PUBLIC_HOST" =~ ^[a-z0-9][a-z0-9.-]+[a-z0-9]$ ]]
+          docker build --build-arg PUBLIC_HOST="$PUBLIC_HOST" -t "${IMAGE,,}" .
+          docker save "${IMAGE,,}" -o "$RUNNER_TEMP/image.tar"
+          docker run --rm -v "$RUNNER_TEMP/image.tar:/scan.tar:ro" aquasec/trivy:0.69.3 image --severity HIGH,CRITICAL --exit-code 1 --input /scan.tar
+      - name: Publish and roll out
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CLUSTER: ${{ secrets.KUBECONFIG_BASE64 }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "${IMAGE,,}"
+          umask 077
+          export KUBECONFIG="$RUNNER_TEMP/staging"
+          printf '%s' "$CLUSTER" | base64 -d > "$KUBECONFIG"
+          sed -e "s|APP_IMAGE|${IMAGE,,}|g" -e "s|APP_HOST|$PUBLIC_HOST|g" ops/cluster.yaml > "$RUNNER_TEMP/site.yaml"
+          kubectl -n stratovex apply --dry-run=server -f "$RUNNER_TEMP/site.yaml"
+          kubectl -n stratovex apply -f "$RUNNER_TEMP/site.yaml"
+          kubectl -n stratovex rollout status deployment/stratovex --timeout=300s
+          curl --fail --retry 5 "https://$PUBLIC_HOST/api/health" | grep '"ok"'

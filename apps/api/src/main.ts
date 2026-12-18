@@ -8,7 +8,7 @@ async function main() {
 
   const app = await createApplication();
   app.enableShutdownHooks();
-  await app.listen(port, "127.0.0.1");
+  await app.listen(port, process.env.API_BIND === "pod" ? "0.0.0.0" : "127.0.0.1");
 }
 
 main().catch((error: unknown) => {

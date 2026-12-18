@@ -1,0 +1,113 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: stratovex}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: stratovex}
+  template:
+    metadata:
+      labels: {app: stratovex}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "4000"
+        prometheus.io/path: /internal/metrics
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: migrate
+          image: APP_IMAGE
+          command: [node, dist/migrate.js]
+          envFrom: [{secretRef: {name: stratovex}}]
+          securityContext: &restricted
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+      containers:
+        - name: api
+          image: APP_IMAGE
+          envFrom: [{secretRef: {name: stratovex}}]
+          env:
+            - {name: API_BIND, value: pod}
+            - {name: WEB_ORIGIN, value: "https://APP_HOST"}
+          ports: [{containerPort: 4000}]
+          securityContext: *restricted
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {cpu: "2", memory: 1Gi}
+          readinessProbe:
+            httpGet: {path: /v1/health/ready, port: 4000}
+            timeoutSeconds: 6
+          livenessProbe:
+            httpGet: {path: /v1/health, port: 4000}
+            initialDelaySeconds: 25
+        - name: web
+          image: APP_IMAGE
+          command: [node, /srv/node_modules/next/dist/bin/next, start, /srv/apps/web, -H, "0.0.0.0"]
+          ports: [{containerPort: 3000}]
+          securityContext: *restricted
+          resources:
+            requests: {cpu: 100m, memory: 192Mi}
+            limits: {cpu: "1", memory: 768Mi}
+          readinessProbe:
+            httpGet: {path: /, port: 3000}
+            timeoutSeconds: 4
+---
+apiVersion: v1
+kind: Service
+metadata: {name: stratovex}
+spec:
+  selector: {app: stratovex}
+  ports:
+    - {name: web, port: 3000}
+    - {name: streams, port: 4000}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: stratovex
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [APP_HOST]
+      secretName: stratovex-tls
+  rules:
+    - host: APP_HOST
+      http:
+        paths:
+          - path: /v1/markets/stream
+            pathType: Exact
+            backend: &socket
+              service: {name: stratovex, port: {number: 4000}}
+          - path: /v1/research/stream
+            pathType: Exact
+            backend: *socket
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: stratovex, port: {number: 3000}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: stratovex}
+spec:
+  podSelector:
+    matchLabels: {app: stratovex}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: ingress-nginx}
+      ports: [{port: 3000}, {port: 4000}]
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: monitoring}
+      ports: [{port: 4000}]
