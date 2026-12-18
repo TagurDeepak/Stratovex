@@ -22,7 +22,7 @@ import {
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
-import { identity, origin, pool } from "./identity.js";
+import { allowedAccount, handles, identity, origin, pool } from "./identity.js";
 import { consume, usage, plan } from "./quotas.js";
 import { privacy } from "./privacy.js";
 import { streamReport } from "./stream.js";
@@ -207,7 +207,8 @@ export class Operations {
     const session = await identity().api.getSession({
       headers: fromNodeHeaders(req.headers),
     });
-    if (!session?.user.emailVerified) throw new UnauthorizedException();
+    if (!session || !allowedAccount(session.user))
+      throw new UnauthorizedException();
     const actor = session.user.id;
     const { action } = body ?? {};
     return tx(async (db) => {
@@ -238,6 +239,14 @@ export class Operations {
           )
         ).rows[0];
         return { ...metrics, stream: await streamReport(db) };
+      }
+      if (handles && action === "requestClosure") {
+        if (typeof body.password !== "string" || !body.password)
+          throw new ForbiddenException();
+        await identity().api.verifyPassword({
+          body: { password: body.password },
+          headers: fromNodeHeaders(req.headers),
+        });
       }
       if (
         action === "export" ||

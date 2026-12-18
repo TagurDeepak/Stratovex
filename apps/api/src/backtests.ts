@@ -19,7 +19,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import type { IncomingMessage } from "node:http";
 import { fromNodeHeaders } from "better-auth/node";
-import { identity, origin, pool } from "./identity.js";
+import { allowedAccount, identity, origin, pool } from "./identity.js";
 import { synthetic } from "./markets.js";
 import { Query, Sse } from "@nestjs/common";
 import { timer, exhaustMap, distinctUntilChanged, takeWhile } from "rxjs";
@@ -153,7 +153,7 @@ export class Backtests {
         const session = await identity().api.getSession({
           headers: fromNodeHeaders(req.headers),
         });
-        if (!session?.user.emailVerified) throw new UnauthorizedException();
+        if (!session || !allowedAccount(session.user)) throw new UnauthorizedException();
         const row = (
           await pool.query(
             `SELECT state,attempt FROM backtest_run r JOIN workspace w ON w.id=r.workspace_id
@@ -192,7 +192,7 @@ export class Backtests {
     const session = await identity().api.getSession({
       headers: fromNodeHeaders(req.headers),
     });
-    if (!session?.user.emailVerified) throw new UnauthorizedException();
+    if (!session || !allowedAccount(session.user)) throw new UnauthorizedException();
     return this.process(session.user.id, body, req.headers["idempotency-key"]);
   }
   automatedStart(actor: string, body: Record<string, unknown>, key: string) {

@@ -16,6 +16,7 @@ const config = {
       { source: "/v1/markets/stream", destination: apiOrigin + "/v1/markets/stream" },
       { source: "/v1/research/stream", destination: apiOrigin + "/v1/research/stream" },
       { source: "/api/ready", destination: apiOrigin + "/v1/health/ready" },
+      { source: "/api/login-mode", destination: apiOrigin + "/v1/health/login" },
       { source: "/api/operations/:path*", destination: apiOrigin + "/v1/operations/:path*" },
       { source: "/api/automations/:path*", destination: apiOrigin + "/v1/automations/:path*" },
       { source: "/api/exchange", destination: apiOrigin + "/v1/exchange" },

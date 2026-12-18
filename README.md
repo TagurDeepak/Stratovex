@@ -6,6 +6,14 @@ After building, run `npx playwright install chromium --only-shell` and `npx play
 
 ## Local setup
 
+### Username-only group demo
+
+For a new, isolated demo database set `DEMO_HANDLES=true` on the API. In this mode the email provider settings below are unnecessary. Create a username and password in Workspace. Usernames are case insensitive and internally mapped to reserved addresses ending in `@demo.invalid`. They carry no claim to a real email address. Anyone with the public URL can create a personal account. Use only test data and keep passwords somewhere safe because there is no email reset.
+
+Have each friend register first. Create a team, enter their username, choose Researcher or Viewer, then Invite and Copy invitation. Send the link privately. It works once for that account within 48 hours. The recipient opens the link, signs in and selects Accept invitation. Both users should select the same workspace and project in Team Research. Cancel and reissue a lost invitation.
+
+### Email-based alternative
+
 Start with the [guided tour and validation report](docs/milestones/16-validation.md). The [staging runbook](docs/milestones/15-deployment.md) covers deployment, monitoring, rollback and database recovery.
 
 For a small hosted demo, use one Render Free Docker web service from this repository. Set the Docker command to `node /srv/ops/cloud.mjs`, health path to `/api/ready`, and secrets DATABASE_URL (direct Neon TLS connection), BETTER_AUTH_SECRET (random, 32+ bytes), BREVO_API_KEY and MAIL_FROM (verified sender). Keep credentials out of Git. The launcher uses RENDER_EXTERNAL_URL, applies migrations, proxies both sockets through Next and skips synthetic market outbox events to conserve storage. Local mailbox delivery is disabled on Render. Missing mail credentials prevent email verification and invitations. Free hosting can sleep and suspend scheduled work.

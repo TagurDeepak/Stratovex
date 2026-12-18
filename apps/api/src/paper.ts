@@ -12,7 +12,7 @@ import {
 } from "@nestjs/common";
 import type { IncomingMessage } from "node:http";
 import { fromNodeHeaders } from "better-auth/node";
-import { origin, identity, pool } from "./identity.js";
+import { allowedAccount, origin, identity, pool } from "./identity.js";
 import { Markets } from "./markets.js";
 import { checkRun } from "./workflow-guard.js";
 import { randomUUID } from "node:crypto";
@@ -87,7 +87,7 @@ export class Paper {
     const session = await identity().api.getSession({
       headers: fromNodeHeaders(req.headers),
     });
-    if (!session?.user.emailVerified) throw new UnauthorizedException();
+    if (!session || !allowedAccount(session.user)) throw new UnauthorizedException();
     const actor = session.user.id;
     return this.process(actor, body, req.headers["idempotency-key"], false);
   }

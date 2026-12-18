@@ -18,7 +18,7 @@ import { fromNodeHeaders } from "better-auth/node";
 import type { IncomingMessage } from "node:http";
 import { mkdir, writeFile } from "node:fs/promises";
 import type { PoolClient } from "pg";
-import { identity, pool, origin } from "./identity.js";
+import { allowedAccount, handles, identity, pool, origin } from "./identity.js";
 import { Paper } from "./paper.js";
 import { Backtests } from "./backtests.js";
 import { parseAmount } from "./accounting.js";
@@ -44,7 +44,7 @@ async function actorOf(req: IncomingMessage) {
   const session = await identity().api.getSession({
     headers: fromNodeHeaders(req.headers),
   });
-  if (!session?.user.emailVerified) throw new UnauthorizedException();
+  if (!session || !allowedAccount(session.user)) throw new UnauthorizedException();
   return session.user.id;
 }
 const localMail = () =>
@@ -158,8 +158,8 @@ WHERE id=(SELECT id FROM workflow_run WHERE status IN ('waiting','retry','runnin
             `SELECT f.*,u.email,coalesce(p.inbox,true) inbox,coalesce(p.email,false) mail
 FROM workflow f JOIN workspace w ON w.id=f.workspace_id JOIN "user" u ON u.id=f.actor
 LEFT JOIN alert_preferences p ON p.workspace_id=w.id AND p.actor=f.actor
-WHERE f.id=$1 AND f.enabled AND u."emailVerified" AND (w.owner_id=f.actor OR EXISTS(SELECT 1 FROM membership WHERE workspace_id=w.id AND user_id=f.actor AND role IN ('admin','researcher')))`,
-            [job.rule],
+WHERE f.id=$1 AND f.enabled AND (CASE WHEN $2 THEN u.email LIKE '%@demo.invalid' ELSE u."emailVerified" END) AND (w.owner_id=f.actor OR EXISTS(SELECT 1 FROM membership WHERE workspace_id=w.id AND user_id=f.actor AND role IN ('admin','researcher')))`,
+            [job.rule, handles],
           )
         ).rows[0];
         if (!rule) throw new ForbiddenException();

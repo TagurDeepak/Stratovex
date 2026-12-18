@@ -1,8 +1,12 @@
 import { Controller, Get, ServiceUnavailableException } from "@nestjs/common";
-import { pool } from "./identity.js";
+import { pool, handles } from "./identity.js";
 
 @Controller("health")
 export class HealthController {
+  @Get("login")
+  login() {
+    return {handles};
+  }
   @Get("ready")
   async ready() {
     try {

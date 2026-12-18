@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException } from "@nestjs/common";
 import type { PoolClient } from "pg";
 import { randomBytes, createHash, randomUUID } from "node:crypto";
-import { deliver, origin } from "./identity.js";
+import { deliver, origin, handles } from "./identity.js";
 
 const digest = (token: string) =>
   createHash("sha256").update(token).digest("hex");
@@ -84,9 +84,9 @@ export async function privacy(
       throw new ConflictException(
         "Wait one minute before requesting a new code",
       );
-    await deliver(email, origin + "/#Settings?closure=" + token);
+    if (!handles) await deliver(email, origin + "/#Settings?closure=" + token);
     await audit("privacy.request");
-    return { sent: true };
+    return handles ? { challenge: token } : { sent: true };
   }
   if (
     body.action !== "close" ||

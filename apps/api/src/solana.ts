@@ -12,7 +12,7 @@ import {
 } from "@nestjs/common";
 import type { IncomingMessage } from "node:http";
 import { fromNodeHeaders } from "better-auth/node";
-import { identity, origin, pool } from "./identity.js";
+import { allowedAccount, identity, origin, pool } from "./identity.js";
 import {
   account,
   network,
@@ -169,7 +169,7 @@ export class Solana {
     const session = await identity().api.getSession({
       headers: fromNodeHeaders(req.headers),
     });
-    if (!session?.user.emailVerified) throw new UnauthorizedException();
+    if (!session || !allowedAccount(session.user)) throw new UnauthorizedException();
     if (
       typeof workspace !== "string" ||
       !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(workspace)

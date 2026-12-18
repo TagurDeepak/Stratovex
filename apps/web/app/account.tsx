@@ -24,8 +24,14 @@ async function api(path: string, body?: object) {
 
 export function Account({ settings }: { settings: boolean }) {
   const [email, setEmail] = useState("");
+  const [handles, setHandles] = useState(false);
+  const [share, setShare] = useState("");
+  const display = (value: string) =>
+    handles ? value.replace(/@demo\.invalid$/, "") : value;
   const [mode, setMode] = useState(() =>
-    new URL(location.href).searchParams.has("token") ? "Reset password" : "Sign in"
+    new URL(location.href).searchParams.has("token")
+      ? "Reset password"
+      : "Sign in",
   );
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(true);
@@ -34,9 +40,17 @@ export function Account({ settings }: { settings: boolean }) {
   const [detail, setDetail] = useState<Detail>();
   const [sessions, setSessions] = useState<Session[]>([]);
   const [current, setCurrent] = useState("");
-  const [invite, setInvite] = useState(() =>
-    new URLSearchParams(location.hash.split("?")[1]).get("invite") ?? ""
+  const [invite, setInvite] = useState(
+    () => new URLSearchParams(location.hash.split("?")[1]).get("invite") ?? "",
   );
+  useEffect(() => {
+    const readInvite = () =>
+      setInvite(
+        new URLSearchParams(location.hash.split("?")[1]).get("invite") ?? "",
+      );
+    window.addEventListener("hashchange", readInvite);
+    return () => window.removeEventListener("hashchange", readInvite);
+  }, []);
   const [setup, setSetup] = useState<{
     totpURI: string;
     backupCodes: string[];
@@ -83,14 +97,24 @@ export function Account({ settings }: { settings: boolean }) {
     }
   }
   const initialize = useEffectEvent((request: ReturnType<typeof api>) =>
-    refresh(undefined, request)
+    refresh(undefined, request),
   );
   useEffect(() => {
-    const request = api("auth/get-session");
+    const request = api("login-mode").then((config) => {
+      setHandles(config.handles);
+      return api("auth/get-session");
+    });
     let active = true;
     request.then(
-      () => { if (active) void runInitial(); },
-      error => { if (active) { setStatus(error.message); setBusy(false); } }
+      () => {
+        if (active) void runInitial();
+      },
+      (error) => {
+        if (active) {
+          setStatus(error.message);
+          setBusy(false);
+        }
+      },
     );
     async function runInitial() {
       try {
@@ -101,15 +125,19 @@ export function Account({ settings }: { settings: boolean }) {
         setBusy(false);
       }
     }
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, []);
   const command = (action: string, args: object = {}) =>
     run(async () => {
+      setShare("");
       const result = await api("workspaces", {
         action,
         id: selected?.id,
         ...args,
       });
+      if (result.link) setShare(result.link);
       if (action === "accept") {
         setInvite("");
         history.replaceState(null, "", "#Workspace");
@@ -147,6 +175,12 @@ export function Account({ settings }: { settings: boolean }) {
         {!email ? (
           <>
             <h2>{mode}</h2>
+            {handles && (
+              <p>
+                Demo usernames use 3–24 letters, numbers or underscores. Save
+                your password. Email recovery is unavailable.
+              </p>
+            )}
             <form
               key={mode}
               onSubmit={(event) => {
@@ -155,6 +189,9 @@ export function Account({ settings }: { settings: boolean }) {
                   new FormData(event.currentTarget),
                 );
                 void run(async () => {
+                  if (handles && fields.email)
+                    fields.email =
+                      String(fields.email).toLowerCase() + "@demo.invalid";
                   const callbackURL = location.origin + "/#Workspace";
                   if (mode === "Forgot password") {
                     await api("auth/request-password-reset", {
@@ -179,6 +216,10 @@ export function Account({ settings }: { settings: boolean }) {
                       name: String(fields.email).split("@")[0],
                       callbackURL,
                     });
+                    if (handles) {
+                      await refresh();
+                      return;
+                    }
                     setStatus(
                       "Open the verification link in your inbox, then sign in.",
                     );
@@ -200,10 +241,11 @@ export function Account({ settings }: { settings: boolean }) {
               {mode !== "Reset password" && mode !== "Verify code" && (
                 <input
                   name="email"
-                  type="email"
+                  type={handles ? "text" : "email"}
+                  pattern={handles ? "[A-Za-z0-9_]{3,24}" : undefined}
                   required
-                  placeholder="Email"
-                  aria-label="Email"
+                  placeholder={handles ? "Username" : "Email"}
+                  aria-label={handles ? "Username" : "Email"}
                 />
               )}
               {mode === "Verify code"
@@ -212,7 +254,10 @@ export function Account({ settings }: { settings: boolean }) {
               <button className="primary">{mode}</button>
             </form>
             {["Sign in", "Create account", "Forgot password"]
-              .filter((item) => item !== mode)
+              .filter(
+                (item) =>
+                  item !== mode && !(handles && item === "Forgot password"),
+              )
               .map((item) => (
                 <button key={item} onClick={() => setMode(item)}>
                   {item}
@@ -237,7 +282,7 @@ export function Account({ settings }: { settings: boolean }) {
         ) : (
           <>
             <div className="line">
-              <strong>{email}</strong>
+              <strong>{display(email)}</strong>
               <button
                 onClick={() =>
                   run(async () => {
@@ -251,7 +296,7 @@ export function Account({ settings }: { settings: boolean }) {
             </div>
             {settings ? (
               <>
-                <WorkspaceSettings />
+                <WorkspaceSettings handles={handles} />
                 <h2>Sessions</h2>
                 {sessions.map((s) => (
                   <div className="line" key={s.createdAt}>
@@ -368,7 +413,7 @@ export function Account({ settings }: { settings: boolean }) {
                     <h2>Members</h2>
                     {detail.members.map((m) => (
                       <div className="line" key={m.id}>
-                        {m.email}
+                        {display(m.email)}
                         {manager &&
                         m.role !== "owner" &&
                         (detail.role === "owner" || m.role !== "admin") ? (
@@ -417,22 +462,61 @@ export function Account({ settings }: { settings: boolean }) {
                     {manager && !selected?.personal && (
                       <>
                         <h2>Invitations</h2>
+                        {handles && (
+                          <p>
+                            Ask your friend to register first. Invite their
+                            username, then send the link privately. It expires
+                            in 48 hours.
+                          </p>
+                        )}
+                        {share && (
+                          <div>
+                            <input
+                              aria-label="Invitation link"
+                              readOnly
+                              value={share}
+                              onFocus={(e) => e.target.select()}
+                            />
+                            <button
+                              onClick={() =>
+                                void navigator.clipboard.writeText(share).then(
+                                  () => setStatus("Invitation copied."),
+                                  () =>
+                                    setStatus(
+                                      "Select the link and copy it manually.",
+                                    ),
+                                )
+                              }
+                            >
+                              Copy invitation
+                            </button>
+                          </div>
+                        )}
                         <form
                           onSubmit={(e) => {
                             e.preventDefault();
-                            command(
-                              "invite",
-                              Object.fromEntries(new FormData(e.currentTarget)),
+                            const fields = Object.fromEntries(
+                              new FormData(e.currentTarget),
                             );
+                            if (handles)
+                              fields.target =
+                                String(fields.target).toLowerCase() +
+                                "@demo.invalid";
+                            command("invite", fields);
                             e.currentTarget.reset();
                           }}
                         >
                           <input
-                            type="email"
+                            type={handles ? "text" : "email"}
+                            pattern={handles ? "[A-Za-z0-9_]{3,24}" : undefined}
                             required
                             name="target"
-                            placeholder="Member email"
-                            aria-label="Member email"
+                            placeholder={
+                              handles ? "Member username" : "Member email"
+                            }
+                            aria-label={
+                              handles ? "Member username" : "Member email"
+                            }
                           />
                           <select name="role" aria-label="Invitation role">
                             {roles.map((role) => (
@@ -443,7 +527,7 @@ export function Account({ settings }: { settings: boolean }) {
                         </form>
                         {detail.invitations.map((i) => (
                           <div className="line" key={i.id}>
-                            {i.email} · {i.role}
+                            {display(i.email)} · {i.role}
                             <button
                               onClick={() =>
                                 command("cancel", { target: i.id })

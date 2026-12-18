@@ -12,7 +12,7 @@ import {
 import { fromNodeHeaders } from "better-auth/node";
 import type { IncomingMessage } from "node:http";
 import { randomBytes, createHash } from "node:crypto";
-import { deliver, identity, pool, origin } from "./identity.js";
+import { allowedAccount, handles, deliver, identity, pool, origin } from "./identity.js";
 
 const digest = (token: string) =>
   createHash("sha256").update(token).digest("hex");
@@ -35,7 +35,7 @@ export class Workspaces {
     const session = await identity().api.getSession({
       headers: fromNodeHeaders(req.headers),
     });
-    if (!session?.user.emailVerified) throw new UnauthorizedException();
+    if (!session || !allowedAccount(session.user)) throw new UnauthorizedException();
     const { id: user, email } = session.user;
     const { action, id, target, role, name, token } = input ?? {};
     if (typeof action !== "string") throw invalid();
@@ -161,6 +161,8 @@ export class Workspaces {
             [recipient],
           );
           const person = existing.rows[0]?.id;
+          if (handles && (!person || !recipient.endsWith("@demo.invalid")))
+            throw new BadRequestException("Ask your friend to create a username first.");
           if (person && (person === w.owner_id || (await memberRole(person))))
             throw invalid();
           await db.query(
@@ -175,7 +177,7 @@ export class Workspaces {
           if (!invite.rowCount) throw invalid();
           subject = invite.rows[0].id;
           link = origin + "/#Workspace?invite=" + secret;
-          await deliver(recipient, link);
+          if (!handles) await deliver(recipient, link);
         } else if (action === "cancel") {
           if (
             !(
@@ -220,7 +222,7 @@ export class Workspaces {
         [workspace, user, action, subject],
       );
       await db.query("COMMIT");
-      return { id: workspace };
+      return { id: workspace, link: handles && link ? link : undefined };
     } catch (error) {
       await db.query("ROLLBACK");
       throw error;

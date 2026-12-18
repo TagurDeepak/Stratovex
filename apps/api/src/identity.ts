@@ -5,6 +5,14 @@ import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 
 export const origin = process.env.WEB_ORIGIN ?? "http://127.0.0.1:3000";
+export const handles = process.env.DEMO_HANDLES === "true";
+const alias = /^[a-z0-9_]{3,24}@demo\.invalid$/;
+export function allowedAccount(user: {
+  email: string;
+  emailVerified: boolean;
+}) {
+  return handles ? alias.test(user.email) : user.emailVerified;
+}
 export const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   max: 10,
@@ -15,6 +23,7 @@ pool.on("error", () =>
 );
 
 export async function deliver(email: string, url: string) {
+  if (handles) throw Error("Email is disabled for demo accounts");
   if (origin.startsWith("https://")) {
     const key = process.env.BREVO_API_KEY;
     const sender = process.env.MAIL_FROM;
@@ -71,15 +80,25 @@ export function configureAuth() {
     basePath: "/api/auth",
     trustedOrigins: [origin],
     database: pool,
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user) => {
+            if (handles && !alias.test(user.email)) return false;
+            return { data: user };
+          },
+        },
+      },
+    },
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 12,
-      requireEmailVerification: true,
+      requireEmailVerification: !handles,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async ({ user, url }) => deliver(user.email, url),
     },
     emailVerification: {
-      sendOnSignUp: true,
+      sendOnSignUp: !handles,
       sendVerificationEmail: async ({ user, url }) => deliver(user.email, url),
     },
     session: {
@@ -89,7 +108,9 @@ export function configureAuth() {
     },
     rateLimit: { enabled: true, window: 60, max: 100 },
     socialProviders:
-      process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
+      !handles &&
+      process.env.GOOGLE_CLIENT_ID &&
+      process.env.GOOGLE_CLIENT_SECRET
         ? {
             google: {
               clientId: process.env.GOOGLE_CLIENT_ID,

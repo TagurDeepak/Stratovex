@@ -17,7 +17,7 @@ import type { IncomingMessage, Server } from "node:http";
 import { Worker } from "node:worker_threads";
 import { WebSocketServer, type WebSocket } from "ws";
 import { fromNodeHeaders } from "better-auth/node";
-import { identity, pool, origin } from "./identity.js";
+import { allowedAccount, identity, pool, origin } from "./identity.js";
 import type { PoolClient } from "pg";
 
 function invalid(): never {
@@ -50,7 +50,7 @@ async function user(req: IncomingMessage) {
   const session = await identity().api.getSession({
     headers: fromNodeHeaders(req.headers),
   });
-  if (!session?.user.emailVerified) throw new UnauthorizedException();
+  if (!session || !allowedAccount(session.user)) throw new UnauthorizedException();
   return session.user.id;
 }
 async function decode(workerData: object) {

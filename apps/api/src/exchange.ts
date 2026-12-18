@@ -15,7 +15,7 @@ import type { IncomingMessage } from "node:http";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { PoolClient } from "pg";
-import { identity, pool, origin } from "./identity.js";
+import { allowedAccount, identity, pool, origin } from "./identity.js";
 import { apply, initial, reserve, type Book, type Command } from "./book.js";
 import { compiled, native, wire } from "./native.js";
 
@@ -93,7 +93,7 @@ export class Exchange {
     const session = await identity().api.getSession({
       headers: fromNodeHeaders(req.headers),
     });
-    if (!session?.user.emailVerified) throw new UnauthorizedException();
+    if (!session || !allowedAccount(session.user)) throw new UnauthorizedException();
     const actor = session.user.id;
     const { workspace, action } = body ?? {};
     if (!uuid(workspace) || typeof workspace !== "string")

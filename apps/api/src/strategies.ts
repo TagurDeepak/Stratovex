@@ -16,7 +16,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import type { IncomingMessage } from "node:http";
 import { fromNodeHeaders } from "better-auth/node";
-import { identity, origin, pool } from "./identity.js";
+import { allowedAccount, identity, origin, pool } from "./identity.js";
 import { synthetic } from "./markets.js";
 
 const worker = fileURLToPath(
@@ -84,7 +84,7 @@ export class Strategies {
     const session = await identity().api.getSession({
       headers: fromNodeHeaders(req.headers),
     });
-    if (!session?.user.emailVerified) throw new UnauthorizedException();
+    if (!session || !allowedAccount(session.user)) throw new UnauthorizedException();
     const actor = session.user.id;
     const {
       workspace,

@@ -106,7 +106,7 @@ export function OperatorPanel() {
     </section>
   );
 }
-export function WorkspaceSettings() {
+export function WorkspaceSettings({ handles }: { handles: boolean }) {
   const [space, setSpace] = useState<Space>();
   const [data, setData] = useState<Overview>();
   const [busy, setBusy] = useState(false);
@@ -165,6 +165,7 @@ export function WorkspaceSettings() {
         setTimeout(() => URL.revokeObjectURL(link.href), 1000);
       }
       if (action === "requestClosure") setRequested(true);
+      if (result.challenge) setCode(result.challenge);
       if (result.token) setSecret(result.token);
       setData(
         action === "list"
@@ -173,7 +174,9 @@ export function WorkspaceSettings() {
       );
       setNotice(
         action === "requestClosure"
-          ? "Open the confirmation link in your inbox within 10 minutes."
+          ? handles
+            ? "Password checked. Confirm within 10 minutes."
+            : "Open the confirmation link in your inbox within 10 minutes."
           : action === "confirm"
             ? "Test plan updated."
             : action === "export"
@@ -409,9 +412,29 @@ export function WorkspaceSettings() {
           audit records remain under a deleted user ID. Local mail and
           downloaded copies remain on disk.
         </p>
-        <button onClick={() => run("requestClosure")}>
-          Request deletion code
-        </button>
+        {handles ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run("requestClosure", {
+                password: new FormData(e.currentTarget).get("password"),
+              });
+              e.currentTarget.reset();
+            }}
+          >
+            <input
+              type="password"
+              name="password"
+              placeholder="Current password"
+              required
+            />
+            <button>Verify password</button>
+          </form>
+        ) : (
+          <button onClick={() => run("requestClosure")}>
+            Request deletion code
+          </button>
+        )}
         {requested && (
           <form
             onSubmit={(e) => {
@@ -424,7 +447,7 @@ export function WorkspaceSettings() {
             }}
           >
             <input
-              type="password"
+              type={handles ? "hidden" : "password"}
               required
               autoComplete="off"
               value={code}
