@@ -33,6 +33,7 @@ import { Backtests } from "./backtests";
 import { Solana } from "./solana";
 import { Research } from "./research";
 import { Exchange } from "./exchange";
+import { Automations, useInbox } from "./automations";
 import { Account } from "./account";
 
 const groups = [
@@ -70,6 +71,7 @@ import { MarketPage, Watchlist, useMarkets } from "./markets";
 export default function Home() {
   const [page, setPage] = useState("Overview");
   const feed = useMarkets();
+  const unread = useInbox(page);
   const [light, setLight] = useState(false);
   const [query, setQuery] = useState("");
   const drawer = useRef<HTMLDialogElement>(null);
@@ -183,6 +185,7 @@ export default function Home() {
             onClick={() => alerts.current?.showModal()}
           >
             <Bell />
+            {unread > 0 && <span className="up">{unread}</span>}
           </button>
           <a href="#Workspace" aria-label="Account and workspaces">
             <Users />
@@ -233,8 +236,11 @@ export default function Home() {
             {feed.alerts
               .filter((a) => a.hit)
               .map((a) => a.symbol + " crossed " + a.price + " USD")
-              .join(" · ") || "No notifications yet."}
+              .join(" · ") || "No market alerts yet."}
           </p>
+          <a href="#Automations" onClick={() => alerts.current?.close()}>
+            Workflow inbox · {unread} unread
+          </a>
         </dialog>
         <main id="content" tabIndex={-1}>
           <div className="line heading">
@@ -243,7 +249,7 @@ export default function Home() {
               <FlaskConical />{" "}
               {page === "Exchange Lab"
                 ? "Synthetic SOL/USD"
-                : page === "Team Research"
+                : page === "Team Research" || page === "Automations"
                   ? "Workspace"
                   : page === "Solana Intelligence"
                     ? "Read only"
@@ -256,6 +262,8 @@ export default function Home() {
           </div>
           {page === "Workspace" || page === "Settings" ? (
             <Account key={page} settings={page === "Settings"} />
+          ) : page === "Automations" ? (
+            <Automations unread={unread} />
           ) : page === "Exchange Lab" ? (
             <Exchange />
           ) : page === "Team Research" ? (

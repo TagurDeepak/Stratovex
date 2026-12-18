@@ -14,6 +14,7 @@ import type { IncomingMessage } from "node:http";
 import { fromNodeHeaders } from "better-auth/node";
 import { origin, identity, pool } from "./identity.js";
 import { Markets } from "./markets.js";
+import { checkRun } from "./workflow-guard.js";
 import { randomUUID } from "node:crypto";
 import { analytics, decide, eligible, type Pending } from "./risk.js";
 import {
@@ -90,11 +91,15 @@ export class Paper {
     const actor = session.user.id;
     return this.process(actor, body, req.headers["idempotency-key"], false);
   }
+  automatedOrder(actor: string, body: Record<string, unknown>, key: string) {
+    return this.process(actor, { ...body, action: "order" }, key, false, true);
+  }
   private async process(
     actor: string,
     body: Record<string, unknown>,
     key: unknown,
     internal: boolean,
+    automation = false,
   ) {
     const { workspace, portfolio, action, name, side, symbol, quantity } =
       body ?? {};
@@ -107,6 +112,7 @@ export class Paper {
         [workspace, actor],
       );
       const role = access.rows[0]?.role;
+      if (automation) await checkRun(db, workspace, actor, key, "paper");
       if (!internal && (!role || (role === "viewer" && action !== "read")))
         throw new ForbiddenException();
       if (action === "policy" && role !== "owner")

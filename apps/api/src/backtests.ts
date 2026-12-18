@@ -1,3 +1,4 @@
+import { checkRun } from "./workflow-guard.js";
 import {
   BadRequestException,
   Body,
@@ -29,7 +30,7 @@ const engine = async () =>
   createHash("sha256")
     .update(await readFile(program))
     .digest("hex");
-const validId = (v: unknown) =>
+const validId = (v: unknown): v is string =>
   typeof v === "string" &&
   /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
 
@@ -191,7 +192,17 @@ export class Backtests {
       headers: fromNodeHeaders(req.headers),
     });
     if (!session?.user.emailVerified) throw new UnauthorizedException();
-    const actor = session.user.id;
+    return this.process(session.user.id, body, req.headers["idempotency-key"]);
+  }
+  automatedStart(actor: string, body: Record<string, unknown>, key: string) {
+    return this.process(actor, { ...body, action: "start" }, key, true);
+  }
+  private async process(
+    actor: string,
+    body: Record<string, unknown>,
+    key: unknown,
+    automation = false,
+  ) {
     const { workspace, action, id, fee, slip, strategy } = body ?? {};
     if (!validId(workspace)) throw new BadRequestException();
     const db = await pool.connect();
@@ -206,6 +217,7 @@ export class Backtests {
       if (!role) throw new ForbiddenException();
       const writable = role !== "viewer";
       let result;
+      if (automation) await checkRun(db, workspace, actor, key, "simulate");
       if (action === "list") {
         const runs = (
           await db.query(
@@ -237,7 +249,6 @@ export class Backtests {
         ).rows[0];
         if (!result) throw new ConflictException("Run is no longer pending");
       } else if (action === "start" || action === "retry") {
-        const key = req.headers["idempotency-key"];
         if (!validId(key)) throw new BadRequestException("Missing request ID");
         const prior = (
           await db.query(

@@ -5,6 +5,7 @@ const config = {
   poweredByHeader: false,
   async rewrites() {
     return [
+      { source: "/api/automations/:path*", destination: apiOrigin + "/v1/automations/:path*" },
       { source: "/api/exchange", destination: apiOrigin + "/v1/exchange" },
       { source: "/api/research/:path*", destination: apiOrigin + "/v1/research/:path*" },
       { source: "/api/solana", destination: apiOrigin + "/v1/solana" },

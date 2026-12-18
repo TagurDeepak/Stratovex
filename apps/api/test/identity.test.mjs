@@ -598,7 +598,174 @@ test(
       1,
     );
     assert.equal(afterRace.positions[0].reserved, "0.000000");
-    await run(a, "remove", { id, target: b.id });
+    {
+      const { Automations } = await import("../dist/automations.js");
+      const worker = app.get(Automations);
+      worker.onModuleDestroy();
+      const auto = async (
+        person,
+        fields = {},
+        status = 201,
+        key = randomUUID(),
+      ) =>
+        (
+          await request(
+            "/v1/automations",
+            { workspace: id, action: "list", ...fields },
+            person.cookie,
+            status,
+            key,
+          )
+        ).data;
+      const notify = {
+        action: "create",
+        name: "Fill watch",
+        source: "fill",
+        threshold: 2,
+        effect: "notify",
+      };
+      const watchRule = await auto(a, notify);
+      await auto(
+        b,
+        { action: "toggle", id: watchRule.id, enabled: false },
+        403,
+      );
+      const cross = {
+        action: "order",
+        side: "buy",
+        account: 1,
+        price: 0,
+        qty: 1,
+      };
+      await lab(a, cross);
+      assert.equal((await auto(a)).runs.length, 0);
+      await lab(a, { ...cross, qty: 2 });
+      await worker.tick();
+      const activity = await auto(a);
+      assert.equal(activity.inbox.length, 1, JSON.stringify(activity.runs));
+      assert.equal((await auto(b)).inbox.length, 0);
+      await auto(a, { action: "seen" });
+      assert.ok((await auto(a)).inbox[0].seen);
+      const rule = {
+        action: "create",
+        source: "manual",
+        name: "Simulated SOL",
+        effect: "paper",
+        portfolio,
+        side: "buy",
+        quantity: "1",
+      };
+      await auto(a, { ...rule, workspace: personal.id }, 400);
+      await auto(a, { ...rule, quantity: "2" }, 400);
+      await auto(
+        a,
+        { ...rule, effect: "webhook", url: "https://127.0.0.1/" },
+        400,
+      );
+      const manual = await auto(a, rule);
+      const keyAuto = randomUUID();
+      const trigger = { action: "run", id: manual.id };
+      const invocation = await auto(a, trigger, 201, keyAuto);
+      assert.deepEqual(await auto(a, trigger, 201, keyAuto), invocation);
+      await worker.tick();
+      const retryRun = async () =>
+        pool.query(
+          "UPDATE workflow_run SET status='retry',due=now() WHERE id=$1",
+          [invocation.id],
+        );
+      await retryRun();
+      await worker.tick();
+      const events = await pool.query(
+        "SELECT result FROM paper_event WHERE retry_key=$1",
+        [invocation.id],
+      );
+      assert.equal(events.rowCount, 1);
+      assert.equal(events.rows[0].result.status, "filled");
+      const schedule = await auto(a, {
+        ...notify,
+        source: "schedule",
+        minutes: 15,
+      });
+      await pool.query("UPDATE workflow SET due=now() WHERE id=$1", [
+        schedule.id,
+      ]);
+      await worker.tick();
+      assert.equal((await auto(a)).inbox.length, 2);
+      const simulation = await auto(a, {
+        ...rule,
+        effect: "simulate",
+        strategy: original.id,
+      });
+      const queued = await auto(a, { action: "run", id: simulation.id });
+      await worker.tick();
+      assert.equal(
+        (
+          await pool.query("SELECT id FROM backtest_run WHERE request_id=$1", [
+            queued.id,
+          ])
+        ).rowCount,
+        1,
+      );
+      await auto(a, { ...notify, source: "backtest", outcome: "cancelled" });
+      await auto(a, { action: "preferences", inbox: false, email: true });
+      await pool.query(
+        "UPDATE backtest_run SET state='cancelled' WHERE request_id=$1",
+        [queued.id],
+      );
+      await worker.tick();
+      const notices = await auto(a);
+      const delivered = notices.runs.find((r) =>
+        r.event.endsWith(":cancelled"),
+      );
+      assert.equal(delivered.detail, "Local email");
+      assert.equal(notices.inbox.length, 2);
+      const copy = ".mailbox/alert-" + delivered.id + ".json";
+      assert.equal(JSON.parse(await readFile(copy, "utf8")).email, a.email);
+      await unlink(copy);
+      const failure = t.mock.method(scanner, "automatedOrder", async () => {
+        throw Error("temporary");
+      });
+      const failing = await auto(a, trigger);
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        await pool.query("UPDATE workflow_run SET due=now() WHERE id=$1", [
+          failing.id,
+        ]);
+        await worker.tick();
+        const attemptRow = (await auto(a)).runs.find(
+          (row) => row.id === failing.id,
+        );
+        assert.equal(attemptRow.attempts, attempt);
+        assert.equal(attemptRow.status, attempt === 3 ? "dead" : "retry");
+      }
+      failure.mock.restore();
+      await pool.query(
+        "INSERT INTO workflow_run(rule,event) SELECT $1,'capacity:'||n FROM generate_series(1,26) n",
+        [manual.id],
+      );
+      assert.equal(
+        (
+          await pool.query(
+            "SELECT count(*)::int n FROM workflow_run WHERE rule=$1 AND detail='Queue limit reached'",
+            [manual.id],
+          )
+        ).rows[0].n,
+        1,
+      );
+      await auto(a, { action: "toggle", id: manual.id, enabled: false });
+      const blockedRule = await auto(b, rule);
+      const blockedRun = await auto(b, { action: "run", id: blockedRule.id });
+      await run(a, "remove", { id, target: b.id });
+      await worker.tick();
+      await auto(b, {}, 403);
+      assert.equal(
+        (
+          await pool.query("SELECT status FROM workflow_run WHERE id=$1", [
+            blockedRun.id,
+          ])
+        ).rows[0].status,
+        "cancelled",
+      );
+    }
     await research(b, "ticket", { project, seq }, 403);
     await research(b, "search", { query: "momentum" }, 403);
     await research(b, "message", chat, 403);
