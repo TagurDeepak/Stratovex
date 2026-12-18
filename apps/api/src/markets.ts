@@ -180,7 +180,11 @@ export class Markets {
         }
       }
       this.sequence++;
-      if (process.env.DATABASE_URL && received.length) {
+      if (
+        process.env.DATABASE_URL &&
+        received.length &&
+        (this.live || process.env.DEMO_MARKET_EVENTS !== "off")
+      ) {
         await pool
           .query(
             "SELECT emit_event(NULL,'market:'||symbol,'MarketDataReceived',$1,symbol) FROM unnest($2::text[]) symbol ORDER BY symbol",

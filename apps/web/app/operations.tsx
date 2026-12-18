@@ -173,7 +173,7 @@ export function WorkspaceSettings() {
       );
       setNotice(
         action === "requestClosure"
-          ? "Open the confirmation link in your local mailbox within 10 minutes."
+          ? "Open the confirmation link in your inbox within 10 minutes."
           : action === "confirm"
             ? "Test plan updated."
             : action === "export"
@@ -430,7 +430,7 @@ export function WorkspaceSettings() {
               value={code}
               onChange={(e) => setCode(e.target.value)}
               aria-label="Deletion code"
-              placeholder="Code from local mailbox"
+              placeholder="Code from your inbox"
             />
             <input
               required

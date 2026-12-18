@@ -161,7 +161,7 @@ export function Account({ settings }: { settings: boolean }) {
                       ...fields,
                       redirectTo: callbackURL,
                     });
-                    setStatus("Check your local mailbox for a reset link.");
+                    setStatus("Check your inbox for a reset link.");
                     return;
                   }
                   if (mode === "Reset password") {
@@ -180,7 +180,7 @@ export function Account({ settings }: { settings: boolean }) {
                       callbackURL,
                     });
                     setStatus(
-                      "Open the verification link in the local mailbox, then sign in.",
+                      "Open the verification link in your inbox, then sign in.",
                     );
                     setMode("Sign in");
                     return;

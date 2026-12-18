@@ -6,6 +6,7 @@ test-results/
 .npm-cache/
 .next/
 .next-demo/
+.next-cloud/
 dist/
 coverage/
 *.tsbuildinfo

@@ -7,7 +7,7 @@ const webFiles = ["apps/web/**/*.{js,mjs,ts,tsx}"];
 const typeScriptFiles = ["apps/**/*.{ts,tsx}"];
 
 export default [
-  { ignores: [".npm-cache/**", "**/.next/**", "**/.next-demo/**", "**/dist/**", "**/next-env.d.ts", "**/coverage/**"] },
+  { ignores: [".npm-cache/**", "**/.next/**", "**/.next-demo/**", "**/.next-cloud/**", "**/dist/**", "**/next-env.d.ts", "**/coverage/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended.map((config) => ({ ...config, files: typeScriptFiles })),
   { ...next.configs["core-web-vitals"], files: webFiles },

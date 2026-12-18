@@ -62,7 +62,9 @@ export function useMarkets() {
       let previous: Frame | undefined;
       const endpoint =
         process.env.NEXT_PUBLIC_MARKET_SOCKET ||
-        "ws://127.0.0.1:4000/v1/markets/stream";
+        (location.protocol === "https:"
+          ? "wss://" + location.host + "/v1/markets/stream"
+          : "ws://127.0.0.1:4000/v1/markets/stream");
       socket = new WebSocket(endpoint + query);
       function heartbeat() {
         clearTimeout(watchdog);

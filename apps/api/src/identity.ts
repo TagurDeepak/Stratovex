@@ -15,6 +15,37 @@ pool.on("error", () =>
 );
 
 export async function deliver(email: string, url: string) {
+  if (origin.startsWith("https://")) {
+    const key = process.env.BREVO_API_KEY;
+    const sender = process.env.MAIL_FROM;
+    if (!sender || !key || new URL(url).origin !== origin)
+      throw Error("Check transactional mail settings");
+    const subject = url.includes("#Workspace?invite=")
+      ? "Join a Stratovex workspace"
+      : url.includes("#Settings?closure=")
+        ? "Confirm Stratovex account deletion"
+        : url.includes("/reset-password/")
+          ? "Reset your Stratovex password"
+          : "Verify your Stratovex email";
+    const response = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(8000),
+      headers: { "api-key": key, "content-type": "application/json" },
+      body: JSON.stringify({
+        sender: { email: sender, name: "Stratovex" },
+        to: [{ email }],
+        subject,
+        textContent:
+          subject +
+          "\n\n" +
+          url +
+          "\n\nIf unexpected, ignore this message. Do not share this link.",
+      }),
+    });
+    if (!response.ok) throw Error("Email delivery unavailable");
+    return;
+  }
   if (
     process.env.LOCAL_MAILBOX !== "true" ||
     !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)

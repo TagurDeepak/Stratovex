@@ -13,6 +13,9 @@
 !services/
 !services/quant-worker/*.py
 !services/exchange-engine/main.cpp
+!ops/
+ops/*
+!ops/cloud.mjs
 **/.env*
 **/.mailbox
 **/node_modules

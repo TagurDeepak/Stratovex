@@ -475,7 +475,9 @@ export function Research() {
     function connect() {
       const url = new URL(
         process.env.NEXT_PUBLIC_MARKET_SOCKET ||
-          "ws://127.0.0.1:4000/v1/markets/stream",
+          (location.protocol === "https:"
+            ? "wss://" + location.host + "/v1/markets/stream"
+            : "ws://127.0.0.1:4000/v1/markets/stream"),
       );
       url.pathname = "/v1/research/stream";
       url.searchParams.set("workspace", id);
