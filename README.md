@@ -6,6 +6,8 @@ After building, run `npx playwright install chromium --only-shell` and `npx play
 
 ## Local setup
 
+Start with the [guided tour and validation report](docs/milestones/16-validation.md). The [staging runbook](docs/milestones/15-deployment.md) covers deployment, monitoring, rollback and database recovery.
+
 Apply migration 011 for workspace activity. See the [durable streams guide](docs/milestones/14-streams.md) for the optional Kafka worker, operator metrics and recovery drills.
 
 For test billing, workspace quotas, scoped API keys, audit and account privacy, apply migration 010 and see the [SaaS operations guide](docs/milestones/13-saas-operations.md).
