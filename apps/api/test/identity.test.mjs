@@ -25,7 +25,13 @@ test(
     });
     await app.listen(0, "127.0.0.1");
     const base = await app.getUrl();
-    async function request(path, body, cookie = "", status = 200) {
+    async function request(
+      path,
+      body,
+      cookie = "",
+      status = 200,
+      key = randomUUID(),
+    ) {
       const response = await fetch(base + path, {
         method: body ? "POST" : "GET",
         headers: {
@@ -33,6 +39,7 @@ test(
           cookie,
           "content-type": "application/json",
           "x-stratovex": "1",
+          "idempotency-key": key,
         },
         body: JSON.stringify(body),
         redirect: "manual",
@@ -102,10 +109,68 @@ test(
     await run(a, "accept", { token }, 400);
     await run(b, "accept", { token, role: "owner" });
     assert.equal((await run(b, "read", { id })).role, "viewer");
+    const { Markets } = await import("../dist/markets.js");
+    let state = "fresh";
+    let close = 100;
+    t.mock.method(app.get(Markets), "snapshot", () => ({
+      source: "fixture",
+      sequence: 0,
+      bars: [],
+      quotes: [{ symbol: "SOL", state, last: { close, time: 0 } }],
+    }));
+    const paper = async (person, body, status = 201, key = randomUUID()) =>
+      (
+        await request(
+          "/v1/paper",
+          { workspace: id, ...body },
+          person.cookie,
+          status,
+          key,
+        )
+      ).data;
+    const { portfolio_id: portfolio } = await paper(a, {
+      action: "create",
+      name: "Replay",
+    });
+    const buy = {
+      action: "order",
+      portfolio,
+      symbol: "SOL",
+      quantity: "600",
+      side: "buy",
+    };
+    await paper(b, buy, 403);
+    const key = randomUUID();
+    const results = await Promise.all([
+      paper(a, buy, 201, key),
+      paper(a, buy, 201, key),
+      paper(a, buy),
+    ]);
+    assert.equal(results[0].id, results[1].id);
+    assert.equal(
+      new Set(
+        results.filter((r) => r.result.status === "filled").map((r) => r.id),
+      ).size,
+      1,
+    );
+    await paper(a, { ...buy, quantity: "1" }, 409, key);
+    const read = { action: "read", portfolio };
+    assert.equal((await paper(a, read)).cash, "39940.000000");
+    close = 120;
+    await paper(a, { ...buy, quantity: "200", side: "sell" });
+    const summary = await paper(a, read);
+    assert.equal(summary.realized, "3956.000000");
+    assert.equal(summary.positions[0].unrealized, "7960.000000");
+    assert.equal(summary.equity, "111916.000000");
+    state = "stale";
+    assert.equal((await paper(a, buy)).result.status, "rejected");
+    assert.equal((await paper(a, read)).equity, null);
+    assert.equal((await paper(a, read)).cash, "63916.000000");
     await run(b, "accept", { token }, 400);
     await run(b, "role", { id, target: b.id, role: "admin" }, 403);
     await run(a, "role", { id, target: b.id, role: "researcher" });
     await run(a, "remove", { id, target: b.id });
+    await paper(b, read, 403);
     await run(b, "read", { id }, 403);
     await request("/api/auth/sign-out", {}, a.cookie);
     await run(a, "list", {}, 401);

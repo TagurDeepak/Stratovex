@@ -19,6 +19,13 @@ try {
     await db.query(
       await readFile(new URL("../001.sql", import.meta.url), "utf8"),
     );
+  const paper = await db.query(
+    "INSERT INTO schema_versions VALUES(2) ON CONFLICT DO NOTHING RETURNING version",
+  );
+  if (paper.rowCount)
+    await db.query(
+      await readFile(new URL("../002.sql", import.meta.url), "utf8"),
+    );
   await db.query("COMMIT");
 } finally {
   db.release(true);

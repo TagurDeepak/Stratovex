@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { Portfolio } from "./portfolio";
+import { PaperView } from "./paper";
 import { Account } from "./account";
 
 const groups = [
@@ -234,13 +235,17 @@ export default function Home() {
             <h1>{page}</h1>
             <span className="badge">
               <FlaskConical />{" "}
-              {page === "Markets"
-                ? (feed.frame?.source ?? "Markets")
-                : "Synthetic demo"}
+              {page === "Trade" || page === "Portfolio"
+                ? "Paper trading"
+                : page === "Markets"
+                  ? (feed.frame?.source ?? "Markets")
+                  : "Synthetic demo"}
             </span>
           </div>
           {page === "Workspace" || page === "Settings" ? (
             <Account key={page} settings={page === "Settings"} />
+          ) : page === "Trade" || page === "Portfolio" ? (
+            <PaperView feed={feed} trade={page === "Trade"} />
           ) : page === "Markets" ? (
             <MarketPage feed={feed} />
           ) : page === "Operations" ? (
