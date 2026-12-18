@@ -362,6 +362,7 @@ export function Account({ settings }: { settings: boolean }) {
                 </form>
                 {detail && (
                   <>
+                    <a href="#Team%20Research">Open Team Research →</a>
                     <h2>Members</h2>
                     {detail.members.map((m) => (
                       <div className="line" key={m.id}>

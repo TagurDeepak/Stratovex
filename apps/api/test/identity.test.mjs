@@ -1,4 +1,9 @@
 import test from "node:test";
+import { Buffer } from "node:buffer";
+const { AbortSignal } = globalThis;
+import * as Y from "yjs";
+import { WebSocket } from "ws";
+import { once } from "node:events";
 import assert from "node:assert/strict";
 import { randomUUID, randomBytes } from "node:crypto";
 import { readdir, readFile, unlink } from "node:fs/promises";
@@ -230,6 +235,67 @@ test(
     const readStrategy = { action: "read", id: original.id };
     await strategy(b, readStrategy, 403);
     const personal = (await run(a, "list")).find((w) => w.personal);
+    const research = async (
+      person,
+      action,
+      fields = {},
+      code = 201,
+      key = randomUUID(),
+    ) =>
+      (
+        await request(
+          "/v1/research",
+          { workspace: id, action, ...fields },
+          person.cookie,
+          code,
+          key,
+        )
+      ).data;
+    const { id: project } = await research(a, "create", { name: "Alpha" });
+    const chatKey = randomUUID();
+    const chat = { project, body: "confidential momentum" };
+    const firstMessage = await research(a, "message", chat, 201, chatKey);
+    assert.deepEqual(
+      await research(a, "message", chat, 201, chatKey),
+      firstMessage,
+    );
+    await research(b, "read", { project }, 403);
+    await research(a, "read", { workspace: personal.id, project }, 403);
+    assert.equal(
+      (
+        await research(a, "search", {
+          workspace: personal.id,
+          query: "momentum",
+        })
+      ).length,
+      0,
+    );
+    assert.equal(
+      (await research(a, "search", { query: "momentum" })).length,
+      1,
+    );
+    const upload = {
+      project,
+      body: "data.csv",
+      data: Buffer.from("day,price\n1,2").toString("base64"),
+    };
+    await research(a, "file", { ...upload, body: "data.exe" }, 400);
+    await research(
+      a,
+      "file",
+      { ...upload, data: Buffer.from("day,price\n1,=cmd").toString("base64") },
+      400,
+    );
+    const { seq } = await research(a, "file", upload);
+    await research(a, "ticket", { workspace: personal.id, project, seq }, 403);
+    const download = (person, url) =>
+      fetch(base + url.replace("/api/", "/v1/"), {
+        headers: { cookie: person.cookie },
+      });
+    const link = await research(a, "ticket", { project, seq });
+    assert.equal((await download(b, link.url)).status, 403);
+    assert.equal(await (await download(a, link.url)).text(), "day,price\n1,2");
+    assert.equal((await download(a, link.url)).status, 403);
     await strategy(a, { ...readStrategy, workspace: personal.id }, 403);
     const revised = await strategy(a, {
       ...draft,
@@ -251,6 +317,8 @@ test(
     await run(a, "accept", { token }, 400);
     await run(b, "accept", { token, role: "owner" });
     assert.equal((await run(b, "read", { id })).role, "viewer");
+    await research(b, "message", chat, 403);
+    assert.equal((await research(b, "read", { project })).entries.length, 2);
     assert.equal((await sol(b, "list")).writable, false);
     await sol(b, "remove", { id: watch.id }, 403);
     assert.equal((await sol(a, "remove", { id: watch.id })).watches.length, 0);
@@ -319,6 +387,65 @@ test(
     await run(b, "accept", { token }, 400);
     await run(b, "role", { id, target: b.id, role: "admin" }, 403);
     await run(a, "role", { id, target: b.id, role: "researcher" });
+    const ws = new WebSocket(
+      base.replace("http:", "ws:") + "/v1/research/stream?workspace=" + id,
+      { headers: { cookie: b.cookie, origin } },
+    );
+    await once(ws, "message", { signal: AbortSignal.timeout(5000) });
+    const edits = ["First", "Second"].map((text) => {
+      const doc = new Y.Doc();
+      doc.getText("note").insert(0, text);
+      return Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64");
+    });
+    await Promise.all(
+      [a, b].map((person, i) =>
+        research(person, "revision", { project, data: edits[i] }),
+      ),
+    );
+    const merged = await research(b, "read", { project });
+    assert.equal(
+      merged.entries.filter((row) => row.kind === "revision").length,
+      2,
+    );
+    const restored = new Y.Doc();
+    Y.applyUpdate(restored, Buffer.from(merged.snapshot, "base64"));
+    assert.match(
+      restored.getText("note").toString(),
+      /^(FirstSecond|SecondFirst)$/,
+    );
+    await research(b, "comment", { project, body: "Review", target: a.id });
+    const task = await research(a, "task", {
+      project,
+      body: "Verify",
+      target: b.id,
+    });
+    await research(b, "complete", { project, seq: task.seq, done: true });
+    const offline = new Y.Doc();
+    Y.applyUpdate(offline, Buffer.from(merged.snapshot, "base64"));
+    offline.getText("note").insert(0, "Offline ");
+    restored.getText("note").insert(restored.getText("note").length, " Online");
+    const saveDoc = (person, doc) =>
+      research(person, "revision", {
+        project,
+        data: Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64"),
+      });
+    await saveDoc(a, restored);
+    await saveDoc(b, offline);
+    const reconnected = await research(b, "read", { project });
+    for (const doc of [offline, restored]) {
+      Y.applyUpdate(doc, Buffer.from(reconnected.snapshot, "base64"));
+      assert.match(
+        doc.getText("note").toString(),
+        /^Offline (FirstSecond|SecondFirst) Online$/,
+      );
+    }
+    const expired = await research(b, "ticket", { project, seq });
+    await pool.query(
+      "UPDATE research_ticket SET expires=now() WHERE actor=$1",
+      [b.id],
+    );
+    assert.equal((await download(b, expired.url)).status, 403);
+    const pendingLink = await research(b, "ticket", { project, seq });
     state = "fresh";
     const policy = {
       action: "policy",
@@ -362,6 +489,12 @@ test(
     );
     assert.equal(afterRace.positions[0].reserved, "0.000000");
     await run(a, "remove", { id, target: b.id });
+    await research(b, "ticket", { project, seq }, 403);
+    await research(b, "search", { query: "momentum" }, 403);
+    await research(b, "message", chat, 403);
+    assert.equal((await download(b, pendingLink.url)).status, 403);
+    if (ws.readyState !== 3)
+      await once(ws, "close", { signal: AbortSignal.timeout(8000) });
     await paper(b, read, 403);
     await run(b, "read", { id }, 403);
     await request("/api/auth/sign-out", {}, a.cookie);

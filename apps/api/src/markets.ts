@@ -216,13 +216,21 @@ export class Markets {
   }
   attach(server: Server) {
     const sockets = (this.sockets = new WebSocketServer({
-      server,
+      noServer: true,
       path: "/v1/markets/stream",
       maxPayload: 1024,
       verifyClient: ({ origin }: { origin: string }) =>
         origin === (process.env.WEB_ORIGIN ?? "http://127.0.0.1:3000") &&
         sockets.clients.size < 250,
     }));
+    server.on("upgrade", (req, socket, head) => {
+      if (req.url?.split("?")[0] === "/v1/markets/stream")
+        sockets.handleUpgrade(req, socket, head, (ws) =>
+          sockets.emit("connection", ws, req),
+        );
+      else if (req.url?.split("?")[0] !== "/v1/research/stream")
+        socket.destroy();
+    });
     sockets.on("connection", (socket, request) => {
       const symbol =
         new URL("http://localhost" + request.url).searchParams.get("symbol") ||

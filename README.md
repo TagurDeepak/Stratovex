@@ -6,6 +6,8 @@ After building, run `npx playwright install chromium --only-shell` and `npx play
 
 ## Local setup
 
+For shared notebooks, chat, task assignments, files and search, see the [Team Research guide](docs/milestones/10-team-research.md). Install dependencies and apply migration 007.
+
 For read-only account and transaction lookup, workspace watches and alerts, see the [Solana guide](docs/milestones/09-solana.md). Apply migration 006 for workspace watches.
 
 For conditional paper orders, portfolio limits and historical risk estimates, follow the [risk guide](docs/milestones/08-risk.md). Existing databases require migration 005.

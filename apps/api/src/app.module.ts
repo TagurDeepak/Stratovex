@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { Research } from "./research.js";
 import { Solana, SolanaIndex } from "./solana.js";
 import { Backtests, Queue } from "./backtests.js";
 import { Paper } from "./paper.js";
@@ -16,6 +17,7 @@ import { MarketController, Markets } from "./markets.js";
     Strategies,
     Backtests,
     Solana,
+    Research,
   ],
   providers: [Markets, Queue, SolanaIndex],
 })
