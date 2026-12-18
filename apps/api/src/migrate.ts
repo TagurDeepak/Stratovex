@@ -47,6 +47,13 @@ try {
     await db.query(
       await readFile(new URL("../005.sql", import.meta.url), "utf8"),
     );
+  const solana = await db.query(
+    "INSERT INTO schema_versions VALUES(6) ON CONFLICT DO NOTHING RETURNING version",
+  );
+  if (solana.rowCount)
+    await db.query(
+      await readFile(new URL("../006.sql", import.meta.url), "utf8"),
+    );
   await db.query("COMMIT");
 } finally {
   db.release(true);

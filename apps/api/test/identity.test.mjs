@@ -12,6 +12,7 @@ test(
     Object.assign(process.env, {
       DATABASE_URL: process.env.TEST_DATABASE_URL,
       WEB_ORIGIN: origin,
+      SOLANA_NETWORK: "demo",
       LOCAL_MAILBOX: "true",
       BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
     });
@@ -102,6 +103,48 @@ test(
       ).data;
     assert.equal((await run(a, "list")).length, 1);
     const { id } = await run(a, "create", { name: "Team" });
+    const { SolanaIndex } = await import("../dist/solana.js");
+    const index = app.get(SolanaIndex);
+    index.onModuleDestroy();
+    const sol = async (person, action, fields = {}, code = 201) =>
+      (
+        await request(
+          "/v1/solana",
+          { workspace: id, action, ...fields },
+          person.cookie,
+          code,
+        )
+      ).data;
+    const { sample: address } = await sol(a, "info");
+    const snapshot = await sol(a, "account", { address });
+    assert.equal(snapshot.tokens[0].amount, "4.25");
+    await sol(a, "account", { address: "invalid" }, 400);
+    await sol(b, "list", {}, 403);
+    const [watch] = (await sol(a, "watch", { address })).watches;
+    assert.equal((await sol(a, "watch", { address })).watches.length, 1);
+    await index.tick();
+    const latest = async () => (await sol(a, "list")).watches[0];
+    assert.equal((await latest()).unread, 0);
+    const advance = async () => {
+      await pool.query("UPDATE sol_watch SET due=now() WHERE id=$1", [
+        watch.id,
+      ]);
+      await index.tick();
+    };
+    await advance();
+    const indexed = await latest();
+    assert.equal(indexed.events.length, 4);
+    assert.equal(indexed.unread, 1);
+    assert.equal(indexed.events[1].status, "finalized");
+    assert.equal(
+      (await sol(a, "transaction", { signature: indexed.events[1].signature }))
+        .fee,
+      5000,
+    );
+    await sol(a, "ack", { id: watch.id });
+    await sol(a, "alerts", { id: watch.id, enabled: false });
+    await advance();
+    assert.equal((await latest()).unread, 0);
     await run(b, "read", { id }, 403);
     const strategy = async (person, body, status = 201) =>
       (
@@ -208,6 +251,9 @@ test(
     await run(a, "accept", { token }, 400);
     await run(b, "accept", { token, role: "owner" });
     assert.equal((await run(b, "read", { id })).role, "viewer");
+    assert.equal((await sol(b, "list")).writable, false);
+    await sol(b, "remove", { id: watch.id }, 403);
+    assert.equal((await sol(a, "remove", { id: watch.id })).watches.length, 0);
     assert.equal((await strategy(b, readStrategy)).id, original.id);
     await strategy(b, draft, 403);
     const { Markets } = await import("../dist/markets.js");

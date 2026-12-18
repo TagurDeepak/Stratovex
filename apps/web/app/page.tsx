@@ -30,6 +30,7 @@ import { Portfolio } from "./portfolio";
 import { PaperView } from "./paper";
 import { StrategyLab } from "./strategy-lab";
 import { Backtests } from "./backtests";
+import { Solana } from "./solana";
 import { Account } from "./account";
 
 const groups = [
@@ -237,15 +238,19 @@ export default function Home() {
             <h1>{page}</h1>
             <span className="badge">
               <FlaskConical />{" "}
-              {page === "Trade" || page === "Portfolio"
-                ? "Paper trading"
-                : page === "Markets"
-                  ? (feed.frame?.source ?? "Markets")
-                  : "Synthetic demo"}
+              {page === "Solana Intelligence"
+                ? "Read only"
+                : page === "Trade" || page === "Portfolio"
+                  ? "Paper trading"
+                  : page === "Markets"
+                    ? (feed.frame?.source ?? "Markets")
+                    : "Synthetic demo"}
             </span>
           </div>
           {page === "Workspace" || page === "Settings" ? (
             <Account key={page} settings={page === "Settings"} />
+          ) : page === "Solana Intelligence" ? (
+            <Solana />
           ) : page === "Backtests" ? (
             <Backtests />
           ) : page === "Strategy Lab" ? (

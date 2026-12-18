@@ -5,6 +5,7 @@ const config = {
   poweredByHeader: false,
   async rewrites() {
     return [
+      { source: "/api/solana", destination: apiOrigin + "/v1/solana" },
       { source: "/api/backtests/progress", destination: apiOrigin + "/v1/backtests/progress" },
       { source: "/api/backtests", destination: apiOrigin + "/v1/backtests" },
       { source: "/api/strategies", destination: apiOrigin + "/v1/strategies" },
