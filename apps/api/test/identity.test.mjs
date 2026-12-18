@@ -104,11 +104,53 @@ test(
     assert.equal((await run(a, "list")).length, 1);
     const { id } = await run(a, "create", { name: "Team" });
     await run(b, "read", { id }, 403);
+    const strategy = async (person, body, status = 201) =>
+      (
+        await request(
+          "/v1/strategies",
+          { workspace: id, ...body },
+          person.cookie,
+          status,
+        )
+      ).data;
+    const draft = {
+      action: "save",
+      name: "Trend",
+      template: "Momentum",
+      assets: ["SOL"],
+      frequency: 5,
+      start: 0,
+      end: 300,
+      params: { period: 10 },
+    };
+    await strategy(a, { ...draft, params: { period: 0 } }, 400);
+    const original = await strategy(a, draft);
+    const readStrategy = { action: "read", id: original.id };
+    await strategy(b, readStrategy, 403);
+    const personal = (await run(a, "list")).find((w) => w.personal);
+    await strategy(a, { ...readStrategy, workspace: personal.id }, 403);
+    const revised = await strategy(a, {
+      ...draft,
+      id: original.id,
+      params: { period: 5 },
+    });
+    assert.equal(revised.version, 2);
+    assert.deepEqual(await strategy(a, readStrategy), original);
+    assert.deepEqual(
+      (await strategy(a, { action: "replay", id: original.id })).signals,
+      original.signals,
+    );
+    await assert.rejects(
+      pool.query("DELETE FROM strategy_version WHERE id=$1", [original.id]),
+      /immutable/,
+    );
     await run(a, "invite", { id, target: b.email, role: "viewer" });
     const token = (await mail(b.email)).hash.split("=")[1];
     await run(a, "accept", { token }, 400);
     await run(b, "accept", { token, role: "owner" });
     assert.equal((await run(b, "read", { id })).role, "viewer");
+    assert.equal((await strategy(b, readStrategy)).id, original.id);
+    await strategy(b, draft, 403);
     const { Markets } = await import("../dist/markets.js");
     let state = "fresh";
     let close = 100;

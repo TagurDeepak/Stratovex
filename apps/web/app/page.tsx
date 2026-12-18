@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { Portfolio } from "./portfolio";
 import { PaperView } from "./paper";
+import { StrategyLab } from "./strategy-lab";
 import { Account } from "./account";
 
 const groups = [
@@ -244,6 +245,8 @@ export default function Home() {
           </div>
           {page === "Workspace" || page === "Settings" ? (
             <Account key={page} settings={page === "Settings"} />
+          ) : page === "Strategy Lab" ? (
+            <StrategyLab />
           ) : page === "Trade" || page === "Portfolio" ? (
             <PaperView feed={feed} trade={page === "Trade"} />
           ) : page === "Markets" ? (

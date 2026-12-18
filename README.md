@@ -6,6 +6,8 @@ After building, run `npx playwright install chromium --only-shell` and `npx play
 
 ## Local setup
 
+For Python templates and saved experiments, see [Strategy Lab setup](docs/milestones/06-strategy-lab.md). Existing databases require migration 003.
+
 For simulated purchases, sales, positions and ledger history, follow the [paper trading setup](docs/milestones/05-paper.md). Existing local databases need migration 002.
 
 For registration, sign-in, workspace management and session settings, follow [the identity setup](docs/milestones/03-identity.md) after starting PostgreSQL.
