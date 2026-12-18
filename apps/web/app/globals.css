@@ -561,6 +561,26 @@ input {
   padding: 0;
   min-width: 0;
 }
+.saas {
+  overflow-wrap: anywhere;
+}
+.saas progress {
+  accent-color: var(--green);
+  flex: 1 1 125px;
+  max-width: 100%;
+}
+.saas summary {
+  padding: 10px 0;
+  color: var(--green);
+}
+.saas section {
+  padding: 14px;
+  background: var(--wash);
+  border-radius: 10px;
+}
+.saas button:disabled {
+  opacity: 0.6;
+}
 .account form,
 .account .line {
   display: flex;

@@ -51,10 +51,22 @@ export class Workspaces {
     const db = await pool.connect();
     try {
       await db.query("BEGIN");
+      if (action === "create" || action === "accept") {
+        await db.query('SELECT id FROM "user" WHERE id=$1 FOR SHARE', [user]);
+        if (
+          (
+            await db.query("SELECT 1 FROM closed_account WHERE actor=$1", [
+              user,
+            ])
+          ).rowCount
+        )
+          throw denied();
+      }
       let workspace = id;
       let link = "";
       let recipient = "";
-      let subject = typeof target === "string" ? target : null;
+      let subject =
+        action !== "create" && typeof target === "string" ? target : null;
       if (action === "create") {
         if (typeof name !== "string" || !name.trim() || name.trim().length > 80)
           throw invalid();

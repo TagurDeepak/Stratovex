@@ -75,6 +75,13 @@ try {
     await db.query(
       await readFile(new URL("../009.sql", import.meta.url), "utf8"),
     );
+  const operations = await db.query(
+    "INSERT INTO schema_versions VALUES(10) ON CONFLICT DO NOTHING RETURNING version",
+  );
+  if (operations.rowCount)
+    await db.query(
+      await readFile(new URL("../010.sql", import.meta.url), "utf8"),
+    );
   await db.query("COMMIT");
 } finally {
   db.release(true);

@@ -1,4 +1,5 @@
 import { checkRun } from "./workflow-guard.js";
+import { consume } from "./quotas.js";
 import {
   BadRequestException,
   Body,
@@ -266,6 +267,7 @@ export class Backtests {
           );
           if (pending.rows.length >= 4)
             throw new ConflictException("Four runs already pending");
+          await consume(db, workspace, "jobs");
           if (action === "retry" && validId(id)) {
             result = (
               await db.query(

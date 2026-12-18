@@ -1,4 +1,5 @@
 import { useState, useEffect, useEffectEvent } from "react";
+import { WorkspaceSettings } from "./operations";
 
 type Space = { id: string; name: string; personal: boolean; role: string };
 type Member = { id: string; email: string; role: string };
@@ -250,6 +251,7 @@ export function Account({ settings }: { settings: boolean }) {
             </div>
             {settings ? (
               <>
+                <WorkspaceSettings />
                 <h2>Sessions</h2>
                 {sessions.map((s) => (
                   <div className="line" key={s.createdAt}>

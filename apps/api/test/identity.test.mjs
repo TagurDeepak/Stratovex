@@ -6,7 +6,7 @@ import * as Y from "yjs";
 import { WebSocket } from "ws";
 import { once } from "node:events";
 import assert from "node:assert/strict";
-import { randomUUID, randomBytes } from "node:crypto";
+import { randomUUID, randomBytes, createHmac } from "node:crypto";
 import { readdir, readFile, unlink } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 
@@ -109,6 +109,73 @@ test(
       ).data;
     assert.equal((await run(a, "list")).length, 1);
     const { id } = await run(a, "create", { name: "Team" });
+    const ops = async (person, fields = {}, status = 201) =>
+      (
+        await request(
+          "/v1/operations",
+          { workspace: id, action: "list", ...fields },
+          person.cookie,
+          status,
+        )
+      ).data;
+    {
+      process.env.OPERATIONS_USER_ID = b.id;
+      await ops(a, { action: "operator" }, 403);
+      assert.ok((await ops(b, { action: "operator" })).workspaces);
+      await ops(b, {}, 403);
+      await ops(a, { action: "requestClosure" }, 409);
+      process.env.TEST_BILLING_SECRET = randomBytes(32).toString("hex");
+      const checkout = await ops(a, { action: "checkout", tier: "plus" });
+      const event = {
+        checkout: checkout.id,
+        event: randomUUID(),
+        stamp: Date.now(),
+      };
+      const callback = (signature) =>
+        fetch(base + "/v1/operations/billing", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-test-signature": signature,
+          },
+          body: JSON.stringify(event),
+        });
+      assert.equal((await callback("0".repeat(64))).status, 403);
+      assert.equal((await ops(a)).tier, "starter");
+      const signed = createHmac("sha256", process.env.TEST_BILLING_SECRET)
+        .update(
+          ["test.paid", event.checkout, event.event, event.stamp].join("."),
+        )
+        .digest("hex");
+      assert.equal((await (await callback(signed)).json()).applied, true);
+      assert.equal((await (await callback(signed)).json()).applied, false);
+      const current = await ops(a);
+      assert.equal(current.tier, "plus");
+      assert.equal(
+        current.history.filter((r) => r.action === "billing.plus").length,
+        1,
+      );
+      const issue = await ops(a, { action: "issue", scope: "usage" });
+      const use = (key, scope = "usage", workspace = id) =>
+        fetch(base + "/v1/operations/data/" + workspace + "/" + scope, {
+          headers: { authorization: "Bearer " + key },
+        });
+      assert.equal((await use(issue.token, "backtests")).status, 403);
+      assert.equal((await use(issue.token, "usage", randomUUID())).status, 403);
+      const rotated = await ops(a, { action: "rotate", id: issue.id });
+      assert.equal((await use(issue.token)).status, 403);
+      await ops(a, { action: "caps", api: 1, jobs: 1 });
+      const requests = await Promise.all([
+        use(rotated.token),
+        use(rotated.token),
+      ]);
+      assert.deepEqual(requests.map((r) => r.status).sort(), [200, 429]);
+      const list = await ops(a);
+      assert.equal(Number(list.keys[0].calls), 1);
+      assert.ok(!JSON.stringify(list).includes(rotated.token));
+      await ops(a, { action: "revoke", id: rotated.id });
+      assert.equal((await use(rotated.token)).status, 403);
+    }
     const lab = async (person, fields, status = 201, key = randomUUID()) =>
       (
         await request(
@@ -295,6 +362,13 @@ test(
       ).data;
     const start = { action: "start", strategy: original.id, fee: 10, slip: 5 };
     const retryKey = randomUUID();
+    const competed = await Promise.all([
+      job(start, [201, 429]),
+      job(start, [201, 429]),
+    ]);
+    assert.equal(competed.filter((r) => r.id).length, 1);
+    await job({ action: "cancel", id: competed.find((r) => r.id).id });
+    await ops(a, { action: "caps", api: 100, jobs: 20 });
     const first = await job(start, 201, retryKey);
     assert.equal((await job(start, 201, retryKey)).id, first.id);
     await job({ ...start, fee: 11 }, 409, retryKey);
@@ -425,6 +499,8 @@ test(
     await run(a, "accept", { token }, 400);
     await run(b, "accept", { token, role: "owner" });
     assert.equal((await run(b, "read", { id })).role, "viewer");
+    await ops(b, { action: "issue", scope: "usage" }, 403);
+    assert.equal((await ops(b)).history.length, 0);
     await lab(b, { action: "order" }, 403);
     assert.equal((await lab(b, { action: "read" })).writable, false);
     await research(b, "message", chat, 403);
@@ -496,6 +572,39 @@ test(
     assert.equal((await paper(a, read)).cash, "63916.000000");
     await run(b, "accept", { token }, 400);
     await run(b, "role", { id, target: b.id, role: "admin" }, 403);
+    await run(a, "role", { id, target: b.id, role: "admin" });
+    {
+      const key = await ops(a, { action: "issue", scope: "backtests" });
+      await ops(b, { action: "caps", api: 1, jobs: 1 }, 403);
+      await ops(b, { action: "checkout", tier: "starter" }, 403);
+      await ops(b, { action: "revoke", id: key.id });
+      assert.ok(
+        (await ops(a)).history.some(
+          (e) => e.actor === b.id && e.action === "key.revoke",
+        ),
+      );
+      const transferred = await ops(a, { action: "issue", scope: "backtests" });
+      const pending = await ops(a, { action: "checkout", tier: "starter" });
+      await run(a, "transfer", { id, target: b.id });
+      assert.equal((await ops(b)).keys.length, 0);
+      assert.equal(
+        (
+          await fetch(base + "/v1/operations/data/" + id + "/backtests", {
+            headers: { authorization: "Bearer " + transferred.token },
+          })
+        ).status,
+        403,
+      );
+      await run(b, "transfer", { id, target: a.id });
+      await ops(a, { action: "confirm", id: pending.id }, 409);
+      await assert.rejects(
+        pool.query(
+          "UPDATE workspace_audit SET action='changed' WHERE workspace_id=$1",
+          [id],
+        ),
+        /append only/,
+      );
+    }
     await run(a, "role", { id, target: b.id, role: "researcher" });
     const ws = new WebSocket(
       base.replace("http:", "ws:") + "/v1/research/stream?workspace=" + id,
@@ -774,6 +883,31 @@ test(
       await once(ws, "close", { signal: AbortSignal.timeout(8000) });
     await paper(b, read, 403);
     await run(b, "read", { id }, 403);
+    const beforeClosure = await paper(a, read);
+    const exported = await ops(b, { action: "export" });
+    assert.equal(exported.profile.email, b.email);
+    assert.equal(exported.research.length, 0);
+    assert.ok(!JSON.stringify(exported).includes(b.cookie));
+    await ops(b, { action: "requestClosure" });
+    const code = (await mail(b.email)).hash.split("=")[1];
+    await ops(b, { action: "close", confirm: "DELETE", code: "invalid" }, 403);
+    await ops(b, { action: "close", confirm: "DELETE", code });
+    await run(b, "list", {}, 401);
+    assert.equal(
+      (await pool.query('SELECT 1 FROM "user" WHERE email=$1', [b.email]))
+        .rowCount,
+      0,
+    );
+    assert.equal(
+      (
+        await pool.query(
+          "SELECT 1 FROM workspace_audit WHERE actor=$1 AND action='privacy.closed'",
+          [b.id],
+        )
+      ).rowCount,
+      1,
+    );
+    assert.deepEqual((await paper(a, read)).positions, beforeClosure.positions);
     await request("/api/auth/sign-out", {}, a.cookie);
     await run(a, "list", {}, 401);
   },

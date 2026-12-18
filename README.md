@@ -6,6 +6,8 @@ After building, run `npx playwright install chromium --only-shell` and `npx play
 
 ## Local setup
 
+For test billing, workspace quotas, scoped API keys, audit and account privacy, apply migration 010 and see the [SaaS operations guide](docs/milestones/13-saas-operations.md).
+
 For event and schedule triggers, a private notification inbox, paper orders, backtest jobs and signed webhooks, apply migration 009 and see the [Automations guide](docs/milestones/12-automations.md).
 
 For the internal SOL/USD order book, run `npm run exchange:build` with g++ and apply migration 008. See [Exchange Lab](docs/milestones/11-exchange-lab.md) for the demo, replay and measured benchmarks.

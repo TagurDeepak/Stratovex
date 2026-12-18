@@ -33,6 +33,7 @@ import { Backtests } from "./backtests";
 import { Solana } from "./solana";
 import { Research } from "./research";
 import { Exchange } from "./exchange";
+import { OperatorPanel } from "./operations";
 import { Automations, useInbox } from "./automations";
 import { Account } from "./account";
 
@@ -249,15 +250,22 @@ export default function Home() {
               <FlaskConical />{" "}
               {page === "Exchange Lab"
                 ? "Synthetic SOL/USD"
-                : page === "Team Research" || page === "Automations"
+                : [
+                      "Team Research",
+                      "Automations",
+                      "Settings",
+                      "Workspace",
+                    ].includes(page)
                   ? "Workspace"
-                  : page === "Solana Intelligence"
-                    ? "Read only"
-                    : page === "Trade" || page === "Portfolio"
-                      ? "Paper trading"
-                      : page === "Markets"
-                        ? (feed.frame?.source ?? "Markets")
-                        : "Synthetic demo"}
+                  : page === "Operations"
+                    ? "System health"
+                    : page === "Solana Intelligence"
+                      ? "Read only"
+                      : page === "Trade" || page === "Portfolio"
+                        ? "Paper trading"
+                        : page === "Markets"
+                          ? (feed.frame?.source ?? "Markets")
+                          : "Synthetic demo"}
             </span>
           </div>
           {page === "Workspace" || page === "Settings" ? (
@@ -364,6 +372,7 @@ function Operations() {
       >
         Check again
       </button>
+      <OperatorPanel />
     </article>
   );
 }
