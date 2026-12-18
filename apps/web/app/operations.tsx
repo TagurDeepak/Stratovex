@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 type Space = { id: string; name: string };
 type Quota = { api: number; jobs: number };
 type Overview = {
+  activity: { kind: string; total: string; latest: string }[];
   role: string;
   tier: string;
   caps: Quota;
@@ -44,6 +45,18 @@ export function OperatorPanel() {
     workspaces: string;
     jobs: string;
     failures: string;
+    stream: {
+      mode: string;
+      state: string;
+      cache: string;
+      pending: string;
+      parked: string;
+      applied: string;
+      rejected: string;
+      inflight: string;
+      lag: string;
+    };
+
     calls: string;
   }>();
   const [error, setError] = useState("");
@@ -74,6 +87,20 @@ export function OperatorPanel() {
           <span>{stats.jobs} active jobs</span>
           <span>{stats.failures} dead letters</span>
           <span>{stats.calls} API calls today (UTC)</span>
+          <h3>Event delivery</h3>
+          <span>
+            {stats.stream.mode ?? "Waiting for relay"} ·{" "}
+            {stats.stream.state ?? "Unknown"} · Redis{" "}
+            {stats.stream.cache ?? "off"}
+          </span>
+          <span>
+            {stats.stream.pending} pending · {stats.stream.inflight} awaiting
+            consumer · {stats.stream.applied} processed
+          </span>
+          <span>
+            {stats.stream.parked} parked · {stats.stream.rejected} quarantined ·
+            Oldest unpublished {stats.stream.lag} s
+          </span>
         </div>
       )}
     </section>
@@ -326,6 +353,18 @@ export function WorkspaceSettings() {
               </button>
             </div>
           ))}
+          <details>
+            <summary>Workspace activity · Processed events</summary>
+            {!data.activity.length && <p>No events processed yet.</p>}
+            {data.activity.map((r) => (
+              <div className="line" key={r.kind}>
+                <strong>{r.kind}</strong>
+                <span>
+                  {r.total} · Last {when(r.latest)} local
+                </span>
+              </div>
+            ))}
+          </details>
           <details>
             <summary>Workspace audit · Latest 60 events</summary>
             <div className="scroll" style={{ maxHeight: 320 }}>

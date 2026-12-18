@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { EmbeddedRelay } from "./stream.js";
 import { Operations } from "./operations.js";
 import { Automations } from "./automations.js";
 import { Exchange } from "./exchange.js";
@@ -25,6 +26,6 @@ import { MarketController, Markets } from "./markets.js";
     Automations,
     Operations,
   ],
-  providers: [Markets, Queue, SolanaIndex],
+  providers: [Markets, Queue, SolanaIndex, EmbeddedRelay],
 })
 export class AppModule {}

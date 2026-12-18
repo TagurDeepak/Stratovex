@@ -25,6 +25,7 @@ import {
 import { identity, origin, pool } from "./identity.js";
 import { consume, usage, plan } from "./quotas.js";
 import { privacy } from "./privacy.js";
+import { streamReport } from "./stream.js";
 
 const mockSecret = randomBytes(32);
 const billingSecret = () =>
@@ -231,11 +232,12 @@ export class Operations {
           "INSERT INTO operator_log(actor,action) VALUES($1,'health.read')",
           [actor],
         );
-        return (
+        const metrics = (
           await db.query(
             `SELECT (SELECT count(*) FROM workspace) workspaces,(SELECT count(*) FROM backtest_run WHERE state IN ('waiting','running')) jobs,(SELECT count(*) FROM workflow_run WHERE status='dead') failures,(SELECT coalesce(sum(api),0) FROM daily_usage WHERE day=(now() AT TIME ZONE 'UTC')::date) calls`,
           )
         ).rows[0];
+        return { ...metrics, stream: await streamReport(db) };
       }
       if (
         action === "export" ||
@@ -288,6 +290,14 @@ export class Operations {
           : undefined;
         return {
           role,
+          activity: manager
+            ? (
+                await db.query(
+                  "SELECT kind,total,latest FROM activity_count WHERE channel=$1 ORDER BY latest DESC",
+                  [workspace],
+                )
+              ).rows
+            : [],
           keys,
           history,
           checkout,

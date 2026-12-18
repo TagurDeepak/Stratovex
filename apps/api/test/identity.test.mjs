@@ -8,7 +8,8 @@ import { once } from "node:events";
 import assert from "node:assert/strict";
 import { randomUUID, randomBytes, createHmac } from "node:crypto";
 import { readdir, readFile, unlink } from "node:fs/promises";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 
 test(
   "verified accounts, workspace isolation and session revocation",
@@ -19,6 +20,7 @@ test(
       DATABASE_URL: process.env.TEST_DATABASE_URL,
       WEB_ORIGIN: origin,
       SOLANA_NETWORK: "demo",
+      STREAM_MODE: "external",
       LOCAL_MAILBOX: "true",
       BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
     });
@@ -109,6 +111,77 @@ test(
       ).data;
     assert.equal((await run(a, "list")).length, 1);
     const { id } = await run(a, "create", { name: "Team" });
+    const { project: consumeEvent, publishOne } =
+      await import("../dist/stream.js");
+    {
+      const db = await pool.connect();
+      const stream = "drill:" + id;
+      const emit = "SELECT emit_event($1,$2,'OrderAccepted',$3,'fixture') id";
+      try {
+        await db.query("BEGIN");
+        await db.query(emit, [id, stream, randomUUID()]);
+        await db.query("ROLLBACK");
+        assert.equal(
+          (
+            await db.query("SELECT 1 FROM event_outbox WHERE aggregate=$1", [
+              stream,
+            ])
+          ).rowCount,
+          0,
+        );
+      } finally {
+        db.release();
+      }
+      const first = (await pool.query(emit, [id, stream, randomUUID()])).rows[0]
+        .id;
+      await pool.query(emit, [id, stream, randomUUID()]);
+      const results = [];
+      for (let i = 0; i < 5; i++) {
+        await pool.query(
+          "UPDATE event_outbox SET available=now()-interval '1 day' WHERE id=$1",
+          [first],
+        );
+        await assert.rejects(
+          publishOne(async (key, body) => {
+            assert.equal(key, stream);
+            results.push(await consumeEvent(key, body));
+            throw Error("Lost acknowledgement");
+          }),
+          /Lost acknowledgement/,
+        );
+      }
+      assert.deepEqual(results, [
+        "applied",
+        "duplicate",
+        "duplicate",
+        "duplicate",
+        "duplicate",
+      ]);
+      assert.equal(
+        (
+          await pool.query("SELECT parked FROM event_outbox WHERE id=$1", [
+            first,
+          ])
+        ).rows[0].parked,
+        true,
+      );
+      assert.equal(
+        (
+          await pool.query(
+            "SELECT attempts FROM event_outbox WHERE aggregate=$1 AND seq=2",
+            [stream],
+          )
+        ).rows[0].attempts,
+        0,
+      );
+      await pool.query(
+        "UPDATE event_outbox SET parked=false,attempts=0,available=now()-interval '1 day' WHERE id=$1",
+        [first],
+      );
+      await publishOne(async (key, body) => {
+        assert.equal(await consumeEvent(key, body), "duplicate");
+      });
+    }
     const ops = async (person, fields = {}, status = 201) =>
       (
         await request(
@@ -263,13 +336,16 @@ test(
       assert.equal(snapshot.state.accounts[0].heldSol, 5);
       // Exit a writer with an uncommitted journal row, then recover in a fresh process.
       const restart = (mode) =>
-        execFileSync(
+        promisify(execFile)(
           process.execPath,
           ["test-support/exchange-restart.mjs", mode, id],
           { encoding: "utf8", timeout: 15000, windowsHide: true },
         );
-      restart("interrupt");
-      assert.deepEqual(JSON.parse(restart("recover")), snapshot.state);
+      await restart("interrupt");
+      assert.deepEqual(
+        JSON.parse((await restart("recover")).stdout),
+        snapshot.state,
+      );
       assert.equal(
         snapshot.digest,
         (await lab(a, { action: "replay" })).digest,
@@ -884,6 +960,38 @@ test(
     await paper(b, read, 403);
     await run(b, "read", { id }, 403);
     const beforeClosure = await paper(a, read);
+    {
+      let drained = 0;
+      while (
+        drained < 1000 &&
+        (await publishOne(async (key, body) => {
+          assert.equal(await consumeEvent(key, body), "applied");
+        }))
+      )
+        drained++;
+      assert.ok(drained > 25 && drained < 1000);
+      const report = await ops(a);
+      for (const kind of [
+        "OrderAccepted",
+        "OrderMatched",
+        "OrderRejected",
+        "FillSettled",
+        "OrderCancelled",
+        "BacktestQueued",
+        "BacktestCompleted",
+        "ChainEventObserved",
+        "WorkflowTriggered",
+        "NotificationCreated",
+      ])
+        assert.ok(
+          report.activity.some((item) => item.kind === kind),
+          kind,
+        );
+      assert.equal(
+        (await ops(a, { workspace: personal.id })).activity.length,
+        0,
+      );
+    }
     const exported = await ops(b, { action: "export" });
     assert.equal(exported.profile.email, b.email);
     assert.equal(exported.research.length, 0);

@@ -8,6 +8,8 @@ import {
 } from "@nestjs/common";
 import { WebSocketServer } from "ws";
 import type { Server } from "node:http";
+import { pool } from "./identity.js";
+import { randomUUID } from "node:crypto";
 
 const universe = {
   SOL: [148.32, "SOLUSD"],
@@ -147,12 +149,14 @@ export class Markets {
   async poll() {
     if (this.busy) return;
     this.busy = true;
+    const received: string[] = [];
     try {
       if (!this.live) {
         for (const item of this.series) {
           item.bars.shift();
           item.bars.push(synthetic(item.symbol, limit + this.sequence));
           item.ingested = Date.now();
+          received.push(item.symbol);
         }
       } else {
         const item = this.series
@@ -167,6 +171,7 @@ export class Markets {
             item.failed = false;
             item.retry = 0;
             item.ingested = Date.now();
+            received.push(item.symbol);
           } catch {
             item.failed = true;
             item.retry = Math.min(4, item.retry + 1);
@@ -175,6 +180,16 @@ export class Markets {
         }
       }
       this.sequence++;
+      if (process.env.DATABASE_URL && received.length) {
+        await pool
+          .query(
+            "SELECT emit_event(NULL,'market:'||symbol,'MarketDataReceived',$1,symbol) FROM unnest($2::text[]) symbol ORDER BY symbol",
+            [randomUUID(), received],
+          )
+          .catch(() =>
+            console.warn("Market observation persistence unavailable"),
+          );
+      }
     } finally {
       this.busy = false;
     }
@@ -259,7 +274,9 @@ export class Markets {
         if (this.sequence === previous) return;
         const frame = this.snapshot(symbol);
         // A successful provider refresh replaces the window, including corrections.
-        const full = previous < 0 || frame.sequence % 30 === 0 ||
+        const full =
+          previous < 0 ||
+          frame.sequence % 30 === 0 ||
           (this.live && previousBars !== frame.bars);
         socket.send(
           JSON.stringify({

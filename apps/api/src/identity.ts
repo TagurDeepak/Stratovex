@@ -10,6 +10,9 @@ export const pool = new Pool({
   max: 10,
   connectionTimeoutMillis: 5000,
 });
+pool.on("error", () =>
+  console.warn('{"service":"postgres","status":"idle connection lost"}'),
+);
 
 export async function deliver(email: string, url: string) {
   if (
