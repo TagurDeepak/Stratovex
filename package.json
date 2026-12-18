@@ -11,6 +11,7 @@
     "npm": "11.13.0"
   },
   "scripts": {
+    "exchange:build": "g++ -O2 -std=c++14 -Wall -Wextra services/exchange-engine/main.cpp -o services/exchange-engine/match",
     "dev:web": "npm run dev --workspace @stratovex/web",
     "dev:api": "npm run dev --workspace @stratovex/api",
     "lint": "eslint .",

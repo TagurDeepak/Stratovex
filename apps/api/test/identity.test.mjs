@@ -1,4 +1,5 @@
 import test from "node:test";
+import { performance } from "node:perf_hooks";
 import { Buffer } from "node:buffer";
 const { AbortSignal } = globalThis;
 import * as Y from "yjs";
@@ -108,6 +109,113 @@ test(
       ).data;
     assert.equal((await run(a, "list")).length, 1);
     const { id } = await run(a, "create", { name: "Team" });
+    const lab = async (person, fields, status = 201, key = randomUUID()) =>
+      (
+        await request(
+          "/v1/exchange",
+          { workspace: id, ...fields },
+          person.cookie,
+          status,
+          key,
+        )
+      ).data;
+    {
+      const ask = {
+        action: "order",
+        account: 0,
+        side: "sell",
+        qty: 5,
+        price: 15000,
+      };
+      const market = {
+        action: "order",
+        account: 1,
+        side: "buy",
+        qty: 2,
+        price: 0,
+      };
+      await lab(b, { action: "read" }, 403);
+      await lab(a, ask);
+      const tradeKey = randomUUID();
+      const [one, two] = await Promise.all([
+        lab(a, market, 201, tradeKey),
+        lab(a, market, 201, tradeKey),
+      ]);
+      assert.deepEqual(one, two);
+      await lab(a, ask, 409, tradeKey);
+      const live = await lab(a, { action: "read" });
+      assert.equal(live.state.accounts[0].heldSol, 3);
+      assert.equal(live.state.accounts[1].usd, 9970000);
+      const cancelOrder = { action: "cancel", account: 0, cancel: 1 };
+      const race = await Promise.all([
+        lab(a, cancelOrder, [201, 400]),
+        lab(a, cancelOrder, [201, 400]),
+      ]);
+      assert.equal(race.filter((r) => r.cancel === 1).length, 1);
+      const bench = process.env.EXCHANGE_BENCH === "1";
+      const samples = [];
+      const begin = performance.now();
+      for (let i = 0; i < (bench ? 120 : 20); i++) {
+        const start = performance.now();
+        const seller = Math.floor(i / 2) % 2;
+        await lab(
+          a,
+          i % 2
+            ? { ...market, account: 1 - seller }
+            : { ...ask, account: seller, qty: 2 },
+        );
+        samples.push(performance.now() - start);
+      }
+      if (bench) {
+        const elapsed = performance.now() - begin;
+        const lag = (
+          await pool.query(
+            "SELECT queue_ms FROM exchange_event WHERE workspace_id=$1 AND seq>3",
+            [id],
+          )
+        ).rows.map((r) => r.queue_ms);
+        const percentiles = (values) => {
+          values.sort((x, y) => x - y);
+          return [0.5, 0.95, 0.99].map((p) =>
+            values[Math.ceil(values.length * p) - 1].toFixed(3),
+          );
+        };
+        console.log(
+          "Exchange orders/s",
+          (samples.length * 1000) / elapsed,
+          "latency ms",
+          percentiles(samples),
+          "lock wait ms",
+          percentiles(lag),
+          live.engine,
+        );
+      }
+      await lab(a, ask);
+      const snapshot = await lab(a, { action: "read" });
+      assert.ok(snapshot.checkpoint >= 20);
+      assert.equal(snapshot.state.accounts[0].heldSol, 5);
+      // Exit a writer with an uncommitted journal row, then recover in a fresh process.
+      const restart = (mode) =>
+        execFileSync(
+          process.execPath,
+          ["test-support/exchange-restart.mjs", mode, id],
+          { encoding: "utf8", timeout: 15000, windowsHide: true },
+        );
+      restart("interrupt");
+      assert.deepEqual(JSON.parse(restart("recover")), snapshot.state);
+      assert.equal(
+        snapshot.digest,
+        (await lab(a, { action: "replay" })).digest,
+      );
+      await pool.query(
+        "DELETE FROM exchange_checkpoint WHERE workspace_id=$1",
+        [id],
+      );
+      assert.deepEqual(
+        (await lab(a, { action: "read" })).state,
+        snapshot.state,
+      );
+    }
     const { SolanaIndex } = await import("../dist/solana.js");
     const index = app.get(SolanaIndex);
     index.onModuleDestroy();
@@ -317,6 +425,8 @@ test(
     await run(a, "accept", { token }, 400);
     await run(b, "accept", { token, role: "owner" });
     assert.equal((await run(b, "read", { id })).role, "viewer");
+    await lab(b, { action: "order" }, 403);
+    assert.equal((await lab(b, { action: "read" })).writable, false);
     await research(b, "message", chat, 403);
     assert.equal((await research(b, "read", { project })).entries.length, 2);
     assert.equal((await sol(b, "list")).writable, false);

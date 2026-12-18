@@ -25,6 +25,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: python -B -m unittest discover -s services/quant-worker
+      - run: npm run exchange:build
       - run: npm run check
       - run: npx playwright install --with-deps chromium --only-shell
       - run: npx playwright test

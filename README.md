@@ -6,6 +6,8 @@ After building, run `npx playwright install chromium --only-shell` and `npx play
 
 ## Local setup
 
+For the internal SOL/USD order book, run `npm run exchange:build` with g++ and apply migration 008. See [Exchange Lab](docs/milestones/11-exchange-lab.md) for the demo, replay and measured benchmarks.
+
 For shared notebooks, chat, task assignments, files and search, see the [Team Research guide](docs/milestones/10-team-research.md). Install dependencies and apply migration 007.
 
 For read-only account and transaction lookup, workspace watches and alerts, see the [Solana guide](docs/milestones/09-solana.md). Apply migration 006 for workspace watches.

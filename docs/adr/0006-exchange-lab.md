@@ -1,0 +1,7 @@
+# 0006 — Exchange Lab settlement
+
+Accepted for the local simulation. A single SOL/USD book per workspace has three shared synthetic accounts. Workspace writers operate any of them. Never import paper balances or public feed liquidity. Each begins with 100 SOL and 100,000 virtual USD. Whole SOL lots, integer USD cents, zero fees. Maximum price 1,000,000 cents, quantity 100, open orders 200. Total issued cents and lots bound settlement well below the safe integer limit.
+
+Reserve the limit notional, all available cents for a market buy, or the offered lots for a sale. Match best price then oldest sequence at maker price. At the first crossing self order stop and expire the incoming remainder. Market orders never rest. Refund unused funds including price improvement. A cancellation releases only remaining holds. Check per-account holds against open orders and conserve each asset.
+
+One PostgreSQL transaction under the workspace row lock appends a versioned command and execution record and updates a periodic checkpoint. A workspace sequence identifies the order and a fill index identifies each execution. Retries use a unique actor and workspace request key. The journal is authoritative, checkpoints disposable. Recompute and compare results before publishing a replay. A local C++ subprocess computes a plan with no external effects. A separate reference implementation checks it before settlement. This adds latency in return for observable divergence and safe restarts.

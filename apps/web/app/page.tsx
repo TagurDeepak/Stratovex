@@ -32,6 +32,7 @@ import { StrategyLab } from "./strategy-lab";
 import { Backtests } from "./backtests";
 import { Solana } from "./solana";
 import { Research } from "./research";
+import { Exchange } from "./exchange";
 import { Account } from "./account";
 
 const groups = [
@@ -240,19 +241,23 @@ export default function Home() {
             <h1>{page}</h1>
             <span className="badge">
               <FlaskConical />{" "}
-              {page === "Team Research"
-                ? "Workspace"
-                : page === "Solana Intelligence"
-                  ? "Read only"
-                  : page === "Trade" || page === "Portfolio"
-                    ? "Paper trading"
-                    : page === "Markets"
-                      ? (feed.frame?.source ?? "Markets")
-                      : "Synthetic demo"}
+              {page === "Exchange Lab"
+                ? "Synthetic SOL/USD"
+                : page === "Team Research"
+                  ? "Workspace"
+                  : page === "Solana Intelligence"
+                    ? "Read only"
+                    : page === "Trade" || page === "Portfolio"
+                      ? "Paper trading"
+                      : page === "Markets"
+                        ? (feed.frame?.source ?? "Markets")
+                        : "Synthetic demo"}
             </span>
           </div>
           {page === "Workspace" || page === "Settings" ? (
             <Account key={page} settings={page === "Settings"} />
+          ) : page === "Exchange Lab" ? (
+            <Exchange />
           ) : page === "Team Research" ? (
             <Research />
           ) : page === "Solana Intelligence" ? (
